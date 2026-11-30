@@ -164,14 +164,14 @@ SELECT
   (
     SELECT e.value_scaled
     FROM metric_entries e
-    WHERE e.metric_id = m.id
+    WHERE e.metric_id = m.id AND e.period_id = p.id
     ORDER BY e.occurred_at DESC, e.created_at DESC
     LIMIT 1
   ) AS latest_value_scaled,
   (
     SELECT e.occurred_at
     FROM metric_entries e
-    WHERE e.metric_id = m.id
+    WHERE e.metric_id = m.id AND e.period_id = p.id
     ORDER BY e.occurred_at DESC, e.created_at DESC
     LIMIT 1
   ) AS latest_entry_at,
