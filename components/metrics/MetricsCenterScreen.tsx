@@ -308,7 +308,7 @@ export function MetricsCenterScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Добавить показатель"
-              onPress={() => setCreateOpen(true)}
+              onPress={() => router.push('/metrics/create')}
               hitSlop={10}
               style={styles.headerAction}
             >
