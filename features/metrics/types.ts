@@ -119,5 +119,8 @@ export type StartGroupPeriodInput = {
   reason: 'relocation';
   startedAt?: string;
   locationLabel: string;
+  closingValues?: Record<string, string>;
+  openingValues?: Record<string, string>;
+  meterSerialNumbers?: Record<string, string>;
   note?: string;
 };
