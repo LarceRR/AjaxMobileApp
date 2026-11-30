@@ -627,7 +627,7 @@ function NewPeriodModal({
     note: string;
   }) => Promise<void>;
 }) {
-  const [reason, setReason] = useState<Exclude<MetricReason, 'initial'>>('meter_replacement');
+  const [reason, setReason] = useState<Exclude<MetricReason, 'initial'>>(showMeterFields ? 'meter_replacement' : 'other');
   const [location, setLocation] = useState(currentLocation);
   const [serial, setSerial] = useState('');
   const [openingValue, setOpeningValue] = useState('');
@@ -671,10 +671,14 @@ function NewPeriodModal({
           <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
             <AppText variant="label" color={theme.textSecondary}>Причина перехода</AppText>
             <View style={styles.reasonList}>
-              {([
+              {(showMeterFields ? [
                 { value: 'meter_replacement', label: 'Замена счётчика' },
                 { value: 'relocation', label: 'Переезд' },
                 { value: 'reset', label: 'Сброс отсчёта' },
+                { value: 'other', label: 'Другое' },
+              ] as const : [
+                { value: 'relocation', label: 'Смена объекта' },
+                { value: 'reset', label: 'Начать новый отсчёт' },
                 { value: 'other', label: 'Другое' },
               ] as const).map((item) => {
                 const selected = reason === item.value;
@@ -692,7 +696,7 @@ function NewPeriodModal({
             </View>
             {reason === 'relocation' || !showMeterFields ? (
               <>
-                <AppText variant="label" color={theme.textSecondary}>Адрес или объект</AppText>
+                <AppText variant="label" color={theme.textSecondary}>{reason === 'relocation' ? 'Новый адрес или объект' : 'Объект или контекст'}</AppText>
                 <TextInput
                   value={location}
                   onChangeText={setLocation}
