@@ -136,6 +136,7 @@ export function CreateMetricScreen() {
   };
 
   const SelectedIcon = getMetricIcon(selectedIcon);
+  const quickIconOptions = ['droplets', 'zap', 'flame', 'wallet'].map((value) => METRIC_ICON_OPTIONS.find((item) => item.value === value)).filter((item): item is (typeof METRIC_ICON_OPTIONS)[number] => Boolean(item));
   const visibleIcons = METRIC_ICON_OPTIONS.filter((item) => item.value.includes(iconSearch.trim().toLowerCase()) || item.label.toLowerCase().includes(iconSearch.trim().toLowerCase()));
   const visibleColorOptions = [...colorOptions, ...CUSTOM_COLORS.slice(0, 3).map((color) => ({ value: color, color, label: color }))];
 
@@ -208,7 +209,7 @@ export function CreateMetricScreen() {
 
           <FormField label="Иконка" theme={theme}>
             <View style={styles.iconGrid}>
-              {METRIC_ICON_OPTIONS.slice(0, 4).map((item) => {
+              {quickIconOptions.map((item) => {
                 const Icon = item.Icon;
                 const selected = selectedIcon === item.value;
                 return <Pressable key={item.value} onPress={() => setSelectedIcon(item.value)} accessibilityRole="button" accessibilityLabel={item.label} style={[styles.iconChoice, { backgroundColor: selected ? theme.surfaceAccent : theme.surface, borderColor: selected ? theme.primary : theme.border }]}><Icon color={selected ? theme.primary : theme.iconMuted} size={22} /></Pressable>;
