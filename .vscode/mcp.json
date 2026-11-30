@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "figma-bridge": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["D:\\figma-mcp-free\\server\\dist\\index.js"]
+    }
+  }
+}

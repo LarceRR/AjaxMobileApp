@@ -1,11 +1,12 @@
 {
   "expo": {
     "name": "AjaxApp",
-    "slug": "AjaxApp",
+    "slug": "ajaxapp",
     "version": "1.0.0",
+    "scheme": "ajaxapp",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },
@@ -20,6 +21,7 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": ["expo-router"]
   }
 }

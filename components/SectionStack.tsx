@@ -1,0 +1,45 @@
+import { Stack } from 'expo-router';
+import { Platform, useColorScheme } from 'react-native';
+import { themes } from '../theme/colors';
+
+type SectionStackProps = {
+  title: string;
+};
+
+export function SectionStack({ title }: SectionStackProps) {
+  const colorScheme = useColorScheme();
+  const theme = colorScheme === 'dark' ? themes.dark : themes.light;
+  const iosHeaderOptions =
+    Platform.OS === 'ios'
+      ? {
+          headerLargeTitleEnabled: true,
+          headerLargeTitleStyle: { color: theme.textPrimary },
+        }
+      : {};
+  const androidHeaderOptions =
+    Platform.OS === 'android'
+      ? {
+          headerStyle: { backgroundColor: theme.background },
+          headerTitleAlign: 'left' as const,
+          headerTitleStyle: {
+            color: theme.textPrimary,
+            fontSize: 28,
+            fontWeight: '600' as const,
+            letterSpacing: -0.3,
+          },
+        }
+      : {};
+
+  return (
+    <Stack
+      screenOptions={{
+        headerTintColor: theme.primary,
+        headerTitleStyle: { color: theme.textPrimary },
+        ...iosHeaderOptions,
+        ...androidHeaderOptions,
+      }}
+    >
+      <Stack.Screen name="index" options={{ title }} />
+    </Stack>
+  );
+}

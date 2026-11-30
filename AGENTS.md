@@ -29,6 +29,11 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
+## Component structure
+
+- Keep route entry points and `App.tsx` thin; compose screens from purpose-specific components outside `src/app/`.
+- Extract interactive or visually distinct screen sections into components with typed props and callbacks. Keep state in the nearest owning screen, and avoid splitting trivial markup into unnecessary components.
+
 ## Building with EAS
 
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
