@@ -30,6 +30,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
 import {
@@ -147,7 +148,7 @@ export function MetricsCenterScreen() {
   }), [metrics]);
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -374,7 +375,7 @@ export function MetricsCenterScreen() {
           void refresh();
         }}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
