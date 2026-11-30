@@ -17,13 +17,20 @@ function toKebabCase(value: string) {
 
 const iconExports = LucideIcons as unknown as Record<string, unknown>;
 const iconEntries = Object.entries(iconExports)
-  .filter(([name, value]) =>
-    typeof value === 'function' &&
-    /^[A-Z]/.test(name) &&
-    name !== 'Icon' &&
-    name !== 'LucideIcon' &&
-    name !== 'createLucideIcon'
-  )
+  .filter(([name, value]) => {
+    const isComponent =
+      typeof value === 'function' ||
+      (typeof value === 'object' &&
+        value !== null &&
+        '$typeof' in value);
+    return (
+      isComponent &&
+      /^[A-Z]/.test(name) &&
+      name !== 'Icon' &&
+      name !== 'LucideIcon' &&
+      name !== 'createLucideIcon'
+    );
+  })
   .map(([exportName, component]) => {
     const baseName = exportName.replace(/^Lucide/, '').replace(/Icon$/, '');
     return {
