@@ -20,12 +20,10 @@ import {
   Archive,
   CalendarDays,
   Check,
-  ChevronRight,
   Clock3,
   Droplets,
   Flame,
   Gauge,
-  Home,
   MapPin,
   Plus,
   RefreshCw,
@@ -35,6 +33,7 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { themes, type ThemeColors } from '../../theme/colors';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../Typography';
 import {
   archiveMetric,
@@ -185,7 +184,7 @@ export function MetricDetailsScreen() {
   const isEvent = metric.mode === 'event';
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Pressable onPress={() => router.back()} style={[styles.backButton, { backgroundColor: theme.surface }]}>
@@ -425,7 +424,7 @@ export function MetricDetailsScreen() {
           await refresh();
         }}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
