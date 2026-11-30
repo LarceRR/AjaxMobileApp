@@ -363,6 +363,9 @@ export async function createMetric(
   const now = input.startAt ?? new Date().toISOString();
   const precision = Math.max(0, Math.min(6, input.precision));
   const openingValue = toScaledValue(input.initialValue, precision);
+  if (openingValue !== null && input.mode !== 'measurement' && openingValue < 0) {
+    throw new Error('Для счётчика и денежной операции значение не может быть отрицательным.');
+  }
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
@@ -468,6 +471,20 @@ export async function createMetricEntry(
 
   const valueScaled = toScaledValue(input.value, metric.precision);
   if (valueScaled === null) throw new Error('Введите значение.');
+  if (metric.mode !== 'measurement' && valueScaled < 0) {
+    throw new Error('Для счётчика и денежной операции значение не может быть отрицательным.');
+  }
+  if (metric.mode === 'counter') {
+    const previous = await db.getFirstAsync<{ value_scaled: number }>(
+      `SELECT value_scaled FROM metric_entries
+       WHERE period_id = ? AND kind != 'closing'
+       ORDER BY occurred_at DESC, created_at DESC LIMIT 1`,
+      period.id,
+    );
+    if (previous && valueScaled < previous.value_scaled) {
+      throw new Error('Новое показание меньше предыдущего. Проверь значение или начни новый период, если счётчик заменили или обнулили.');
+    }
+  }
 
   const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {
@@ -507,6 +524,10 @@ export async function startNewMetricPeriod(
   const now = input.startedAt ?? new Date().toISOString();
   const openingValue = toScaledValue(input.openingValue, metric.precision);
   const closingValue = toScaledValue(input.closingValue, metric.precision);
+  if (metric.mode !== 'measurement') {
+    if (openingValue !== null && openingValue < 0) throw new Error('Начальное значение не может быть отрицательным.');
+    if (closingValue !== null && closingValue < 0) throw new Error('Финальное значение не может быть отрицательным.');
+  }
   const nextPeriodId = createId();
 
   await db.withTransactionAsync(async () => {
@@ -517,6 +538,17 @@ export async function startNewMetricPeriod(
       input.metricId,
     );
     if (!currentPeriod) throw new Error('Нет активного периода для завершения.');
+    if (metric.mode === 'counter' && closingValue !== null) {
+      const previous = await db.getFirstAsync<{ value_scaled: number }>(
+        `SELECT value_scaled FROM metric_entries
+         WHERE period_id = ? AND kind != 'closing'
+         ORDER BY occurred_at DESC, created_at DESC LIMIT 1`,
+        currentPeriod.id,
+      );
+      if (previous && closingValue < previous.value_scaled) {
+        throw new Error('Финальное показание меньше предыдущего. Проверь значение или оставь поле пустым.');
+      }
+    }
 
     if (closingValue !== null) {
       await insertEntry(db, {
@@ -608,6 +640,21 @@ export async function startGroupMetricPeriod(
 
       const closingValue = toScaledValue(input.closingValues?.[metricId], metric.precision);
       const openingValue = toScaledValue(input.openingValues?.[metricId], metric.precision);
+      if (metric.mode !== 'measurement') {
+        if (openingValue !== null && openingValue < 0) throw new Error('Начальное значение не может быть отрицательным.');
+        if (closingValue !== null && closingValue < 0) throw new Error('Финальное значение не может быть отрицательным.');
+      }
+      if (metric.mode === 'counter' && closingValue !== null) {
+        const previous = await db.getFirstAsync<{ value_scaled: number }>(
+          `SELECT value_scaled FROM metric_entries
+           WHERE period_id = ? AND kind != 'closing'
+           ORDER BY occurred_at DESC, created_at DESC LIMIT 1`,
+          currentPeriod.id,
+        );
+        if (previous && closingValue < previous.value_scaled) {
+          throw new Error('Финальное показание меньше предыдущего. Проверь значение или оставь поле пустым.');
+        }
+      }
       if (closingValue !== null) {
         await insertEntry(db, {
           id: createId(),
