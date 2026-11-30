@@ -726,6 +726,32 @@ export async function startGroupMetricPeriod(
   });
 }
 
+export async function deleteMetricEntry(
+  db: SQLiteDatabase,
+  metricId: string,
+  entryId: string,
+): Promise<void> {
+  const now = new Date().toISOString();
+
+  await db.withTransactionAsync(async () => {
+    const result = await db.runAsync(
+      'DELETE FROM metric_entries WHERE id = ? AND metric_id = ?',
+      entryId,
+      metricId,
+    );
+
+    if (result.changes === 0) {
+      throw new Error('Запись уже удалена или не найдена.');
+    }
+
+    await db.runAsync(
+      'UPDATE metrics SET updated_at = ? WHERE id = ?',
+      now,
+      metricId,
+    );
+  });
+}
+
 export async function archiveMetric(db: SQLiteDatabase, metricId: string) {
   const now = new Date().toISOString();
   await db.runAsync(
