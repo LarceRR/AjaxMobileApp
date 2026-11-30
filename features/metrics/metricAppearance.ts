@@ -1,34 +1,5 @@
-import {
-  Activity,
-  BatteryCharging,
-  BedDouble,
-  Bell,
-  Car,
-  ChartLine,
-  CreditCard,
-  CookingPot,
-  Droplets,
-  Flame,
-  Gauge,
-  Home,
-  Lightbulb,
-  Lock,
-  Moon,
-  Plug,
-  ShieldCheck,
-  ShoppingCart,
-  Sun,
-  Thermometer,
-  Tv,
-  Utensils,
-  Wallet,
-  Waves,
-  Wifi,
-  Wind,
-  Zap,
-} from 'lucide-react-native';
+import * as LucideIcons from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import type { ThemeColors } from '../../theme/colors';
 
 export type MetricIconOption = {
   value: string;
@@ -36,42 +7,43 @@ export type MetricIconOption = {
   Icon: LucideIcon;
 };
 
-export const METRIC_ICON_OPTIONS: MetricIconOption[] = [
-  { value: 'droplets', label: 'Вода', Icon: Droplets },
-  { value: 'zap', label: 'Электричество', Icon: Zap },
-  { value: 'flame', label: 'Газ / тепло', Icon: Flame },
-  { value: 'wallet', label: 'Деньги', Icon: Wallet },
-  { value: 'activity', label: 'Активность', Icon: Activity },
-  { value: 'gauge', label: 'Счётчик', Icon: Gauge },
-  { value: 'home', label: 'Дом', Icon: Home },
-  { value: 'thermometer', label: 'Температура', Icon: Thermometer },
-  { value: 'lightbulb', label: 'Свет', Icon: Lightbulb },
-  { value: 'plug', label: 'Розетка', Icon: Plug },
-  { value: 'battery-charging', label: 'Батарея', Icon: BatteryCharging },
-  { value: 'wind', label: 'Воздух', Icon: Wind },
-  { value: 'sun', label: 'Солнце', Icon: Sun },
-  { value: 'moon', label: 'Ночь', Icon: Moon },
-  { value: 'car', label: 'Автомобиль', Icon: Car },
-  { value: 'credit-card', label: 'Банковская карта', Icon: CreditCard },
-  { value: 'chart-line', label: 'График', Icon: ChartLine },
-  { value: 'shield-check', label: 'Безопасность', Icon: ShieldCheck },
-  { value: 'wifi', label: 'Интернет', Icon: Wifi },
-  { value: 'bell', label: 'События', Icon: Bell },
-  { value: 'waves', label: 'Вода / волны', Icon: Waves },
-  { value: 'shopping-cart', label: 'Покупки', Icon: ShoppingCart },
-  { value: 'utensils', label: 'Питание', Icon: Utensils },
-  { value: 'cooking-pot', label: 'Кухня', Icon: CookingPot },
-  { value: 'bed-double', label: 'Спальня', Icon: BedDouble },
-  { value: 'tv', label: 'Техника', Icon: Tv },
-  { value: 'lock', label: 'Замок', Icon: Lock },
-];
+function toKebabCase(value: string) {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
+    .toLowerCase();
+}
+
+const iconExports = LucideIcons as unknown as Record<string, unknown>;
+const iconEntries = Object.entries(iconExports)
+  .filter(([name, value]) =>
+    typeof value === 'function' &&
+    /^[A-Z]/.test(name) &&
+    name !== 'Icon' &&
+    name !== 'LucideIcon' &&
+    name !== 'createLucideIcon'
+  )
+  .map(([exportName, component]) => {
+    const baseName = exportName.replace(/^Lucide/, '').replace(/Icon$/, '');
+    return {
+      value: toKebabCase(baseName),
+      label: baseName.replace(/([a-z0-9])([A-Z])/g, '$1 $2'),
+      Icon: component as LucideIcon,
+    };
+  })
+  .filter((item, index, all) =>
+    item.value.length > 0 && all.findIndex((candidate) => candidate.value === item.value) === index
+  )
+  .sort((left, right) => left.value.localeCompare(right.value));
+
+export const METRIC_ICON_OPTIONS = iconEntries;
 
 const ICONS: Record<string, LucideIcon> = Object.fromEntries(
   METRIC_ICON_OPTIONS.map((item) => [item.value, item.Icon]),
 );
 
 export function getMetricIcon(icon: string): LucideIcon {
-  return ICONS[icon] ?? Gauge;
+  return ICONS[icon] ?? ICONS[icon.toLowerCase()] ?? (LucideIcons.Gauge as LucideIcon);
 }
 
 export function getMetricTint(color: string, theme: ThemeColors): string {
