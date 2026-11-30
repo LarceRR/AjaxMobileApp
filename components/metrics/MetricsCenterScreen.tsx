@@ -206,7 +206,7 @@ export function MetricsCenterScreen() {
                   },
                 ]}
               >
-                <AppText variant="label" color={selected ? theme.background : theme.textSecondary}>
+                <AppText variant="label" color={selected ? theme.textOnAccent : theme.textSecondary}>
                   {item.label}
                 </AppText>
               </Pressable>
@@ -309,8 +309,8 @@ export function MetricsCenterScreen() {
                 onPress={() => setCreateOpen(true)}
                 style={[styles.createCta, { backgroundColor: theme.primary }]}
               >
-                <Plus color={theme.background} size={18} />
-                <AppText variant="label" color={theme.background}>Создать первый показатель</AppText>
+                <Plus color={theme.textOnAccent} size={18} />
+                <AppText variant="label" color={theme.textOnAccent}>Создать первый показатель</AppText>
               </Pressable>
             ) : null}
           </View>
@@ -648,8 +648,8 @@ function CreateMetricModal({
               onPress={() => void submit()}
               style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}
             >
-              {saving ? <ActivityIndicator color={theme.background} /> : <Plus color={theme.background} size={18} />}
-              <AppText variant="button" color={theme.background}>Создать показатель</AppText>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Plus color={theme.textOnAccent} size={18} />}
+              <AppText variant="button" color={theme.textOnAccent}>Создать показатель</AppText>
             </Pressable>
           </ScrollView>
         </View>
@@ -768,7 +768,7 @@ function RelocationModal({
                     {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}
                     <Pressable onPress={() => toggle(metric.id)} style={styles.selectionRow}>
                       <View style={[styles.checkBox, { borderColor: checked ? theme.primary : theme.border, backgroundColor: checked ? theme.primary : 'transparent' }]}>
-                        {checked ? <Check color={theme.background} size={13} /> : null}
+                        {checked ? <Check color={theme.textOnAccent} size={13} /> : null}
                       </View>
                       <Icon color={theme.iconMuted} size={18} />
                       <View style={styles.selectionText}>
@@ -838,8 +838,8 @@ function RelocationModal({
               onPress={submit}
               style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving || selectedIds.length === 0 ? 0.55 : 1 }]}
             >
-              {saving ? <ActivityIndicator color={theme.background} /> : <Home color={theme.background} size={18} />}
-              <AppText variant="button" color={theme.background}>Начать новые периоды</AppText>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Home color={theme.textOnAccent} size={18} />}
+              <AppText variant="button" color={theme.textOnAccent}>Начать новые периоды</AppText>
             </Pressable>
           </ScrollView>
         </View>
@@ -899,7 +899,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   searchInput: { flex: 1, minWidth: 0, fontSize: 14, paddingVertical: 11 },
-  filters: { gap: 8, paddingRight: 20 },
+  filters: { gap: 8, paddingRight: 12 },
   filterChip: {
     borderRadius: 20,
     borderWidth: 1,
