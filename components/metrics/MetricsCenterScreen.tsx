@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useColorScheme,
   View,
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -22,7 +23,6 @@ import {
   Flame,
   Gauge,
   Home,
-  MapPin,
   Plus,
   Search,
   Wallet,
@@ -97,8 +97,8 @@ function formatModeDetail(metric: MetricSummary) {
 export function MetricsCenterScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
-  const colorScheme = Platform.OS === 'web' ? 'light' : undefined;
-  const theme = themes[colorScheme === 'dark' ? 'dark' : 'dark'];
+  const colorScheme = useColorScheme();
+  const theme = colorScheme === 'dark' ? themes.dark : themes.light;
   const [metrics, setMetrics] = useState<MetricSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -605,10 +605,9 @@ function RelocationModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useMemo(() => {
+  useEffect(() => {
     if (visible) setSelectedIds(activeMetrics.map((metric) => metric.id));
-    return null;
-  }, [visible, metrics.length]);
+  }, [visible, metrics]);
 
   const toggle = (id: string) => {
     setSelectedIds((current) =>
@@ -729,7 +728,7 @@ function FormField({
 }: {
   label: string;
   theme: ThemeColors;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <View style={styles.field}>
