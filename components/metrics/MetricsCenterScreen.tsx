@@ -19,17 +19,13 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
-  Droplets,
-  Flame,
   Gauge,
   Home,
   Plus,
   Search,
   Wallet,
   X,
-  Zap,
 } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
@@ -40,18 +36,9 @@ import {
 } from '../../features/metrics/metricsRepository';
 import { formatDate, formatRelativeDate, formatScaledValue, getModeLabel } from '../../features/metrics/metricsUtils';
 import type { MetricMode, MetricSummary } from '../../features/metrics/types';
+import { getMetricIcon, getMetricTint } from '../../features/metrics/metricAppearance';
 
 type FilterMode = 'all' | MetricMode;
-
-const ICONS: Record<string, LucideIcon> = {
-  droplets: Droplets,
-  zap: Zap,
-  flame: Flame,
-  wallet: Wallet,
-  activity: Activity,
-  gauge: Gauge,
-  home: Home,
-};
 
 const MODES: { value: FilterMode; label: string }[] = [
   { value: 'all', label: 'Все' },
@@ -59,31 +46,6 @@ const MODES: { value: FilterMode; label: string }[] = [
   { value: 'event', label: 'Журналы' },
   { value: 'measurement', label: 'Замеры' },
 ];
-
-function metricTint(metric: MetricSummary, theme: ThemeColors) {
-  if (metric.color === 'info') return theme.info;
-  if (metric.color === 'success') return theme.success;
-  if (metric.color === 'warn') return theme.warn;
-  return theme.primary;
-}
-
-function defaultUnit(mode: MetricMode) {
-  if (mode === 'counter') return 'м³';
-  if (mode === 'event') return '₽';
-  return '°C';
-}
-
-function defaultIcon(mode: MetricMode) {
-  if (mode === 'counter') return 'droplets';
-  if (mode === 'event') return 'wallet';
-  return 'activity';
-}
-
-function defaultColor(mode: MetricMode): string {
-  if (mode === 'counter') return 'info';
-  if (mode === 'event') return 'success';
-  return 'warn';
-}
 
 function formatModeDetail(metric: MetricSummary) {
   if (metric.mode === 'counter') {
@@ -105,7 +67,6 @@ export function MetricsCenterScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
-  const [createOpen, setCreateOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -247,8 +208,8 @@ export function MetricsCenterScreen() {
         ) : visibleMetrics.length > 0 ? (
           <View style={[styles.listCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             {visibleMetrics.map((metric, index) => {
-              const MetricIcon = ICONS[metric.icon] ?? Gauge;
-              const tint = metricTint(metric, theme);
+              const MetricIcon = getMetricIcon(metric.icon);
+              const tint = getMetricTint(metric.color, theme);
               return (
                 <View key={metric.id}>
                   {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}
@@ -306,7 +267,7 @@ export function MetricsCenterScreen() {
             {!search && filter === 'all' ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setCreateOpen(true)}
+                onPress={() => router.push('/metrics/create')}
                 style={[styles.createCta, { backgroundColor: theme.primary }]}
               >
                 <Plus color={theme.textOnAccent} size={18} />
@@ -360,19 +321,6 @@ export function MetricsCenterScreen() {
       />
       {screenContent}
 
-      {createOpen ? (
-        <CreateMetricModal
-          key="create"
-          visible
-          theme={theme}
-          onClose={() => setCreateOpen(false)}
-          onCreated={(id) => {
-            setCreateOpen(false);
-            void refresh();
-            router.push(`/metrics/${id}`);
-          }}
-        />
-      ) : null}
       {moveOpen ? (
         <RelocationModal
           key="relocation"
@@ -396,272 +344,6 @@ type ModalProps = {
   theme: ThemeColors;
   onClose: () => void;
 };
-
-function CreateMetricModal({
-  visible,
-  theme,
-  onClose,
-  onCreated,
-}: ModalProps & { onCreated: (id: string) => void }) {
-  const db = useSQLiteContext();
-  const [mode, setMode] = useState<MetricMode>('counter');
-  const [name, setName] = useState('');
-  const [unit, setUnit] = useState('м³');
-  const [category, setCategory] = useState('Коммунальные услуги');
-  const [initialValue, setInitialValue] = useState('');
-  const [location, setLocation] = useState('');
-  const [serial, setSerial] = useState('');
-  const [precision, setPrecision] = useState(3);
-  const [selectedIcon, setSelectedIcon] = useState('droplets');
-  const [selectedColor, setSelectedColor] = useState('info');
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const selectMode = (next: MetricMode) => {
-    setMode(next);
-    setUnit(defaultUnit(next));
-    setCategory(next === 'event' ? 'Финансы' : next === 'counter' ? 'Коммунальные услуги' : 'Дом');
-    setPrecision(next === 'counter' ? 3 : next === 'event' ? 2 : 1);
-    setSelectedIcon(defaultIcon(next));
-    setSelectedColor(defaultColor(next));
-  };
-
-  const iconOptions = mode === 'counter'
-    ? ['droplets', 'zap', 'flame', 'gauge']
-    : mode === 'event'
-      ? ['wallet', 'activity']
-      : ['activity', 'gauge'];
-  const colorOptions = [
-    { value: 'info', color: theme.info, label: 'Информация' },
-    { value: 'success', color: theme.success, label: 'Успех' },
-    { value: 'warn', color: theme.warn, label: 'Акцент' },
-    { value: 'primary', color: theme.primary, label: 'Основной' },
-  ];
-
-  const submit = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const id = await createMetric(db, {
-        name,
-        mode,
-        categoryId: category.trim() || 'Другое',
-        unit,
-        precision,
-        icon: selectedIcon,
-        color: selectedColor,
-        initialValue,
-        locationLabel: location,
-        meterSerialNumber: serial,
-      });
-      setName('');
-      setInitialValue('');
-      setLocation('');
-      setSerial('');
-      onCreated(id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось создать показатель.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.modalBackdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={[styles.modalSheet, { backgroundColor: theme.background }]}>
-          <View style={styles.modalHeader}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalTitleRow}>
-              <View style={styles.modalTitleCopy}>
-                <AppText variant="sectionTitle" color={theme.textPrimary}>Новый показатель</AppText>
-                <AppText variant="caption" color={theme.textMuted}>Настрой его под свои задачи</AppText>
-              </View>
-              <Pressable onPress={onClose} hitSlop={10} style={[styles.closeButton, { backgroundColor: theme.surface }]}>
-                <X size={18} color={theme.textSecondary} />
-              </Pressable>
-            </View>
-          </View>
-          <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-            <AppText variant="label" color={theme.textSecondary}>Тип показателя</AppText>
-            <View style={styles.modeGrid}>
-              {([
-                { value: 'counter', label: 'Счётчик', icon: Gauge },
-                { value: 'event', label: 'Журнал', icon: Wallet },
-                { value: 'measurement', label: 'Измерение', icon: Activity },
-              ] as const).map((item) => {
-                const Icon = item.icon;
-                const selected = mode === item.value;
-                return (
-                  <Pressable
-                    key={item.value}
-                    onPress={() => selectMode(item.value)}
-                    style={[
-                      styles.modeOption,
-                      {
-                        backgroundColor: selected ? theme.surfaceAccent : theme.surface,
-                        borderColor: selected ? theme.primary : theme.border,
-                      },
-                    ]}
-                  >
-                    <Icon color={selected ? theme.primary : theme.iconMuted} size={20} />
-                    <AppText variant="caption" color={selected ? theme.textPrimary : theme.textSecondary}>
-                      {item.label}
-                    </AppText>
-                    {selected ? <Check color={theme.primary} size={14} /> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <FormField label="Иконка" theme={theme}>
-              <View style={styles.optionRow}>
-                {iconOptions.map((iconName) => {
-                  const Icon = ICONS[iconName] ?? Gauge;
-                  const selected = selectedIcon === iconName;
-                  return (
-                    <Pressable
-                      key={iconName}
-                      onPress={() => setSelectedIcon(iconName)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.iconChoice,
-                        {
-                          backgroundColor: selected ? theme.surfaceAccent : theme.surface,
-                          borderColor: selected ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Icon color={selected ? theme.primary : theme.iconMuted} size={20} />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </FormField>
-            <FormField label="Цвет" theme={theme}>
-              <View style={styles.optionRow}>
-                {colorOptions.map((option) => (
-                  <Pressable
-                    key={option.value}
-                    onPress={() => setSelectedColor(option.value)}
-                    accessibilityRole="button"
-                    accessibilityLabel={option.label}
-                    accessibilityState={{ selected: selectedColor === option.value }}
-                    style={[
-                      styles.colorChoice,
-                      {
-                        borderColor: selectedColor === option.value ? theme.textPrimary : 'transparent',
-                        backgroundColor: theme.surface,
-                      },
-                    ]}
-                  >
-                    <View style={[styles.colorSwatch, { backgroundColor: option.color }]} />
-                  </Pressable>
-                ))}
-              </View>
-            </FormField>
-            <FormField label="Название" theme={theme}>
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                placeholder="Например, Холодная вода"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
-                autoFocus={false}
-                returnKeyType="next"
-              />
-            </FormField>
-            <View style={styles.twoFields}>
-              <View style={styles.flexField}>
-                <FormField label="Единица" theme={theme}>
-                  <TextInput
-                    value={unit}
-                    onChangeText={setUnit}
-                    placeholder="м³"
-                    placeholderTextColor={theme.textMuted}
-                    style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
-                  />
-                </FormField>
-              </View>
-              <View style={styles.flexField}>
-                <FormField label="Точность" theme={theme}>
-                  <View style={[styles.precisionRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                    {[0, 1, 2, 3].map((value) => (
-                      <Pressable
-                        key={value}
-                        onPress={() => setPrecision(value)}
-                        style={[styles.precisionOption, precision === value && { backgroundColor: theme.surfaceAccent }]}
-                      >
-                        <AppText variant="label" color={precision === value ? theme.textPrimary : theme.textMuted}>
-                          {value}
-                        </AppText>
-                      </Pressable>
-                    ))}
-                  </View>
-                </FormField>
-              </View>
-            </View>
-            <FormField label="Категория" theme={theme}>
-              <TextInput
-                value={category}
-                onChangeText={setCategory}
-                placeholder="Например, Дом"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
-              />
-            </FormField>
-            <FormField label={mode === 'counter' ? 'Начальное показание (необязательно)' : mode === 'event' ? 'Первая сумма (необязательно)' : 'Первое измерение (необязательно)'} theme={theme}>
-              <TextInput
-                value={initialValue}
-                onChangeText={setInitialValue}
-                placeholder={precision === 0 ? '0' : precision === 2 ? '0,00' : '0,000'}
-                keyboardType="decimal-pad"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
-              />
-            </FormField>
-            {mode === 'counter' ? (
-              <>
-                <FormField label="Адрес или объект (необязательно)" theme={theme}>
-                  <TextInput
-                    value={location}
-                    onChangeText={setLocation}
-                    placeholder="Квартира, дом, дача…"
-                    placeholderTextColor={theme.textMuted}
-                    style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
-                  />
-                </FormField>
-                <FormField label="Номер счётчика (необязательно)" theme={theme}>
-                  <TextInput
-                    value={serial}
-                    onChangeText={setSerial}
-                    placeholder="Серийный номер"
-                    placeholderTextColor={theme.textMuted}
-                    style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
-                  />
-                </FormField>
-              </>
-            ) : null}
-            {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
-            <Pressable
-              accessibilityRole="button"
-              disabled={saving}
-              onPress={() => void submit()}
-              style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}
-            >
-              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Plus color={theme.textOnAccent} size={18} />}
-              <AppText variant="button" color={theme.textOnAccent}>Создать показатель</AppText>
-            </Pressable>
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
 
 function RelocationModal({
   visible,
