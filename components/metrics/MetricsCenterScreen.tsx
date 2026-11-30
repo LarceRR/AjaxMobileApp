@@ -360,28 +360,32 @@ export function MetricsCenterScreen() {
       />
       {screenContent}
 
-      <CreateMetricModal
-        key={createOpen ? 'open' : 'closed'}
-        visible={createOpen}
-        theme={theme}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(id) => {
-          setCreateOpen(false);
-          void refresh();
-          router.push(`/metrics/${id}`);
-        }}
-      />
-      <RelocationModal
-        key={moveOpen ? 'open' : 'closed'}
-        visible={moveOpen}
-        theme={theme}
-        metrics={metrics}
-        onClose={() => setMoveOpen(false)}
-        onCompleted={() => {
-          setMoveOpen(false);
-          void refresh();
-        }}
-      />
+      {createOpen ? (
+        <CreateMetricModal
+          key="create"
+          visible
+          theme={theme}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(id) => {
+            setCreateOpen(false);
+            void refresh();
+            router.push(`/metrics/${id}`);
+          }}
+        />
+      ) : null}
+      {moveOpen ? (
+        <RelocationModal
+          key="relocation"
+          visible
+          theme={theme}
+          metrics={metrics}
+          onClose={() => setMoveOpen(false)}
+          onCompleted={() => {
+            setMoveOpen(false);
+            void refresh();
+          }}
+        />
+      ) : null}
     </>
   );
 }
