@@ -120,32 +120,7 @@ export function MetricDetailsScreen() {
     ? getLatestCounterDelta(currentEntries)
     : null;
 
-  const eventTotals = useMemo(() => {
-    if (!metric || metric.mode !== 'event') return null;
-    const now = new Date();
-    const monthEntries = currentEntries.filter((entry) => {
-      const date = new Date(entry.occurredAt);
-      return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-    });
-    const expenses = monthEntries
-      .filter((entry) => entry.direction !== 'income')
-      .reduce((sum, entry) => sum + entry.valueScaled, 0);
-    const income = monthEntries
-      .filter((entry) => entry.direction === 'income')
-      .reduce((sum, entry) => sum + entry.valueScaled, 0);
-    const categoryTotals = new Map<string, number>();
-    monthEntries
-      .filter((entry) => entry.direction !== 'income')
-      .forEach((entry) => {
-        const category = entry.categoryId || 'Без категории';
-        categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + entry.valueScaled);
-      });
-    const categories = [...categoryTotals.entries()]
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 4);
-    return { expenses, income, balance: income - expenses, count: monthEntries.length, categories };
-  }, [currentEntries, metric]);
+  const eventTotals = details?.eventStats ?? null;
 
   const measurementAverage = useMemo(() => {
     if (!metric || metric.mode !== 'measurement' || currentEntries.length === 0) return null;
