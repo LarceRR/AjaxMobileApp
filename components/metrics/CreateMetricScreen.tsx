@@ -121,7 +121,7 @@ export function CreateMetricScreen() {
         locationLabel: location,
         meterSerialNumber: serial,
       });
-      router.replace('/metrics/' + id);
+      router.replace(`/metrics/${id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось создать показатель.');
     } finally {
