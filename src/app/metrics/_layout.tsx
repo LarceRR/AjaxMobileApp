@@ -37,7 +37,14 @@ export default function MetricsLayout() {
         ...androidHeaderOptions,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Центр показателей' }} />
+      <Stack.Screen
+        name="index"
+        options={{
+          title: 'Центр показателей',
+          headerLargeTitleEnabled: Platform.OS === 'ios',
+          headerLargeTitleStyle: { color: theme.textPrimary },
+        }}
+      />
       <Stack.Screen
         name="[metricId]"
         options={{
