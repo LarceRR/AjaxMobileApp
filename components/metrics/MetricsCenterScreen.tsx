@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -356,6 +356,7 @@ export function MetricsCenterScreen() {
       </ScrollView>
 
       <CreateMetricModal
+        key={createOpen ? 'open' : 'closed'}
         visible={createOpen}
         theme={theme}
         onClose={() => setCreateOpen(false)}
@@ -366,6 +367,7 @@ export function MetricsCenterScreen() {
         }}
       />
       <RelocationModal
+        key={moveOpen ? 'open' : 'closed'}
         visible={moveOpen}
         theme={theme}
         metrics={metrics}
@@ -600,15 +602,11 @@ function RelocationModal({
 }) {
   const db = useSQLiteContext();
   const activeMetrics = metrics.filter((metric) => metric.activePeriodId);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => activeMetrics.map((metric) => metric.id));
   const [location, setLocation] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (visible) setSelectedIds(activeMetrics.map((metric) => metric.id));
-  }, [visible, metrics]);
 
   const toggle = (id: string) => {
     setSelectedIds((current) =>
