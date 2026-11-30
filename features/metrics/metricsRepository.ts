@@ -592,8 +592,8 @@ export async function startGroupMetricPeriod(
 
   await db.withTransactionAsync(async () => {
     for (const metricId of metricIds) {
-      const metric = await db.getFirstAsync<{ id: string }>(
-        'SELECT id FROM metrics WHERE id = ? AND archived_at IS NULL',
+      const metric = await db.getFirstAsync<{ id: string; precision: number; mode: Metric['mode'] }>(
+        'SELECT id, precision, mode FROM metrics WHERE id = ? AND archived_at IS NULL',
         metricId,
       );
       if (!metric) continue;
@@ -605,6 +605,21 @@ export async function startGroupMetricPeriod(
         metricId,
       );
       if (!currentPeriod) continue;
+
+      const closingValue = toScaledValue(input.closingValues?.[metricId], metric.precision);
+      const openingValue = toScaledValue(input.openingValues?.[metricId], metric.precision);
+      if (closingValue !== null) {
+        await insertEntry(db, {
+          id: createId(),
+          metricId,
+          periodId: currentPeriod.id,
+          valueScaled: closingValue,
+          occurredAt: now,
+          kind: 'closing',
+          direction: null,
+          note: 'Финальное показание перед переездом',
+        });
+      }
 
       await db.runAsync(
         `UPDATE metric_periods
@@ -619,19 +634,34 @@ export async function startGroupMetricPeriod(
         'SELECT COUNT(*) AS total FROM metric_periods WHERE metric_id = ?',
         metricId,
       );
+      const nextPeriodId = createId();
 
       await db.runAsync(
         `INSERT INTO metric_periods
-         (id, metric_id, title, reason, status, started_at, location_label, transition_group_id, note)
-         VALUES (?, ?, ?, 'relocation', 'active', ?, ?, ?, ?)`,
-        createId(),
+         (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number, transition_group_id, note)
+         VALUES (?, ?, ?, 'relocation', 'active', ?, ?, ?, ?, ?)`,
+        nextPeriodId,
         metricId,
         `Период ${(countRow?.total ?? 1) + 1}`,
         now,
         input.locationLabel.trim(),
+        input.meterSerialNumbers?.[metricId]?.trim() || null,
         groupId,
         input.note?.trim() || 'Новый период после переезда',
       );
+
+      if (openingValue !== null) {
+        await insertEntry(db, {
+          id: createId(),
+          metricId,
+          periodId: nextPeriodId,
+          valueScaled: openingValue,
+          occurredAt: now,
+          kind: 'opening',
+          direction: null,
+          note: 'Начальное значение после переезда',
+        });
+      }
 
       await db.runAsync('UPDATE metrics SET updated_at = ? WHERE id = ?', now, metricId);
     }
