@@ -13,10 +13,9 @@ import {
   View,
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
   Check,
   ChevronRight,
@@ -148,39 +147,14 @@ export function MetricsCenterScreen() {
     measurement: metrics.filter((item) => item.mode === 'measurement').length,
   }), [metrics]);
 
-  return (
-    <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.screen, { backgroundColor: theme.background }]}>
+  const scrollContent = (
       <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentInsetAdjustmentBehavior={Platform.OS === 'ios' ? 'automatic' : 'never'}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Назад"
-            onPress={() => router.back()}
-            style={[styles.backButton, { backgroundColor: theme.surface }]}
-          >
-            <ArrowLeft color={theme.textPrimary} size={19} />
-          </Pressable>
-          <View style={styles.headerCopy}>
-            <AppText variant="caption" color={theme.textMuted}>ДОМ И ЛИЧНЫЙ УЧЁТ</AppText>
-            <AppText variant="screenTitle" color={theme.textPrimary}>Центр показателей</AppText>
-            <AppText variant="caption" color={theme.textSecondary}>
-              Счётчики, измерения и события в одном месте
-            </AppText>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Добавить показатель"
-            onPress={() => setCreateOpen(true)}
-            style={[styles.primaryIconButton, { backgroundColor: theme.primary }]}
-          >
-            <Plus color={theme.background} size={21} />
-          </Pressable>
-        </View>
-
         <View style={styles.overviewRow}>
           <View style={[styles.overviewCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <AppText variant="metric" color={theme.textPrimary} numeric>{metrics.length}</AppText>
@@ -267,7 +241,7 @@ export function MetricsCenterScreen() {
           <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <AppText variant="bodySmall" color={theme.error}>{loadError}</AppText>
             <Pressable onPress={() => void refresh()} style={[styles.retryButton, { backgroundColor: theme.primary }]}>
-              <AppText variant="label" color={theme.background}>Повторить</AppText>
+              <AppText variant="label" color={theme.textOnAccent}>Повторить</AppText>
             </Pressable>
           </View>
         ) : visibleMetrics.length > 0 ? (
@@ -355,6 +329,36 @@ export function MetricsCenterScreen() {
           <ArrowRight color={theme.iconMuted} size={16} />
         </View>
       </ScrollView>
+    );
+
+  const screenContent = Platform.OS === 'ios' ? scrollContent : (
+    <SafeAreaView
+      edges={['left', 'right', 'bottom']}
+      style={[styles.screen, { backgroundColor: theme.background }]}
+    >
+      {scrollContent}
+    </SafeAreaView>
+  );
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: 'Центр показателей',
+          headerRight: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Добавить показатель"
+              onPress={() => setCreateOpen(true)}
+              hitSlop={10}
+              style={styles.headerAction}
+            >
+              <Plus color={theme.primary} size={23} />
+            </Pressable>
+          ),
+        }}
+      />
+      {screenContent}
 
       <CreateMetricModal
         key={createOpen ? 'open' : 'closed'}
@@ -378,7 +382,7 @@ export function MetricsCenterScreen() {
           void refresh();
         }}
       />
-    </SafeAreaView>
+    </>
   );
 }
 
@@ -865,28 +869,13 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: {
     gap: 20,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 36,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 24,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingTop: 4,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerCopy: { flex: 1, minWidth: 0, gap: 3 },
-  primaryIconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 15,
+  headerAction: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
