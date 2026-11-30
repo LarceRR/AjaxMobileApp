@@ -443,32 +443,36 @@ export function MetricDetailsScreen() {
       <Stack.Screen options={{ title: metric.name, headerLargeTitleEnabled: false }} />
       {screenContent}
 
-      <EntryModal
-        key={entryOpen ? 'open' : 'closed'}
-        visible={entryOpen}
-        theme={theme}
-        mode={metric.mode}
-        unit={metric.unit}
-        onClose={() => setEntryOpen(false)}
-        onSave={async (value, note, direction, categoryId) => {
-          await createMetricEntry(db, { metricId: metric.id, value, note, direction, categoryId });
-          setEntryOpen(false);
-          await refresh();
-        }}
-      />
-      <NewPeriodModal
-        key={periodOpen ? 'open' : 'closed'}
-        visible={periodOpen}
-        theme={theme}
-        currentLocation={activePeriod?.locationLabel ?? ''}
-        showMeterFields={metric.mode === 'counter'}
-        onClose={() => setPeriodOpen(false)}
-        onSave={async (input) => {
-          await startNewMetricPeriod(db, { metricId: metric.id, ...input });
-          setPeriodOpen(false);
-          await refresh();
-        }}
-      />
+      {entryOpen ? (
+        <EntryModal
+          key="entry"
+          visible
+          theme={theme}
+          mode={metric.mode}
+          unit={metric.unit}
+          onClose={() => setEntryOpen(false)}
+          onSave={async (value, note, direction, categoryId) => {
+            await createMetricEntry(db, { metricId: metric.id, value, note, direction, categoryId });
+            setEntryOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+      {periodOpen ? (
+        <NewPeriodModal
+          key="new-period"
+          visible
+          theme={theme}
+          currentLocation={activePeriod?.locationLabel ?? ''}
+          showMeterFields={metric.mode === 'counter'}
+          onClose={() => setPeriodOpen(false)}
+          onSave={async (input) => {
+            await startNewMetricPeriod(db, { metricId: metric.id, ...input });
+            setPeriodOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
     </>
   );
 }
