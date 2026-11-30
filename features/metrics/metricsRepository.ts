@@ -5,6 +5,7 @@ import type {
   Metric,
   MetricDetails,
   MetricEntry,
+  MetricEventSummary,
   MetricPeriod,
   MetricReason,
   MetricSummary,
@@ -295,10 +296,56 @@ export async function getMetricDetails(
     metricId,
   );
 
+  let eventStats: MetricEventSummary | null = null;
+  if (row.mode === 'event' && row.active_period_id) {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
+    const totals = await db.getFirstAsync<{
+      expenses: number | null;
+      income: number | null;
+      count: number;
+    }>(
+      `SELECT
+         COALESCE(SUM(CASE WHEN direction = 'income' THEN 0 ELSE value_scaled END), 0) AS expenses,
+         COALESCE(SUM(CASE WHEN direction = 'income' THEN value_scaled ELSE 0 END), 0) AS income,
+         COUNT(*) AS count
+       FROM metric_entries
+       WHERE metric_id = ? AND period_id = ? AND occurred_at >= ? AND occurred_at < ?`,
+      metricId,
+      row.active_period_id,
+      monthStart,
+      nextMonthStart,
+    );
+    const categories = await db.getAllAsync<{ name: string; value: number }>(
+      `SELECT COALESCE(category_id, 'Без категории') AS name, SUM(value_scaled) AS value
+       FROM metric_entries
+       WHERE metric_id = ? AND period_id = ? AND occurred_at >= ? AND occurred_at < ?
+         AND (direction IS NULL OR direction != 'income')
+       GROUP BY COALESCE(category_id, 'Без категории')
+       ORDER BY value DESC
+       LIMIT 4`,
+      metricId,
+      row.active_period_id,
+      monthStart,
+      nextMonthStart,
+    );
+    const expenses = totals?.expenses ?? 0;
+    const income = totals?.income ?? 0;
+    eventStats = {
+      expenses,
+      income,
+      balance: income - expenses,
+      count: totals?.count ?? 0,
+      categories,
+    };
+  }
+
   return {
     metric: mapMetric(row),
     periods: periods.map(mapPeriod),
     entries: entries.map(mapEntry),
+    eventStats,
   };
 }
 
