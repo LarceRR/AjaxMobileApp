@@ -102,6 +102,10 @@ export function CreateMetricScreen() {
   ];
 
   const submit = async () => {
+    if (hexColorInput.trim() && !normalizeHexColor(hexColorInput)) {
+      setError('Проверь HEX-код цвета: нужно шесть символов, например #FF9F0A.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -381,7 +385,7 @@ export function CreateMetricScreen() {
             <View style={styles.flexField}>
               <FormField label="Предпросмотр" theme={theme}>
                 <View style={[styles.previewIconBox, { backgroundColor: theme.surfaceAccent }]}>
-                  <SelectedIcon color={selectedColor.startsWith('#') ? selectedColor : theme.primary} size={22} />
+                  <SelectedIcon color={getMetricTint(selectedColor, theme)} size={22} />
                 </View>
               </FormField>
             </View>
