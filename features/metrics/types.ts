@@ -65,10 +65,19 @@ export type MetricEntry = {
   updatedAt: string;
 };
 
+export type MetricEventSummary = {
+  expenses: number;
+  income: number;
+  balance: number;
+  count: number;
+  categories: { name: string; value: number }[];
+};
+
 export type MetricDetails = {
   metric: MetricSummary;
   periods: MetricPeriod[];
   entries: MetricEntry[];
+  eventStats: MetricEventSummary | null;
 };
 
 export type CreateMetricInput = {
