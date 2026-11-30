@@ -186,7 +186,9 @@ export function MetricDetailsScreen() {
               <MetricIcon color={tint} size={25} strokeWidth={2} />
             </View>
             <View style={styles.heroMeta}>
-              <AppText variant="caption" color={theme.textMuted}>ТЕКУЩЕЕ ЗНАЧЕНИЕ</AppText>
+              <AppText variant="caption" color={theme.textMuted}>
+                {metric.mode === 'event' ? 'РАСХОДЫ ЗА МЕСЯЦ' : 'ТЕКУЩЕЕ ЗНАЧЕНИЕ'}
+              </AppText>
               <AppText variant="caption" color={theme.textSecondary}>
                 {metric.activePeriodTitle ?? 'Нет активного периода'}
               </AppText>
@@ -196,7 +198,9 @@ export function MetricDetailsScreen() {
             ) : null}
           </View>
           <AppText variant="metricLarge" color={theme.textPrimary} numeric style={styles.heroValue}>
-            {formatScaledValue(currentValue, metric)}
+            {metric.mode === 'event'
+              ? formatScaledValue(eventTotals?.expenses ?? 0, metric)
+              : formatScaledValue(currentValue, metric)}
           </AppText>
           <AppText variant="caption" color={theme.textMuted}>
             {metric.activePeriodStartedAt
@@ -222,9 +226,9 @@ export function MetricDetailsScreen() {
           ) : metric.mode === 'event' ? (
             <View style={styles.statRow}>
               <View style={styles.statBlock}>
-                <AppText variant="caption" color={theme.textMuted}>Расходы за месяц</AppText>
-                <AppText variant="cardTitle" color={theme.textPrimary} numeric>
-                  {formatDelta(eventTotals?.expenses ?? 0, metric.precision, metric.unit)}
+                <AppText variant="caption" color={theme.textMuted}>Доходы за месяц</AppText>
+                <AppText variant="cardTitle" color={theme.success} numeric>
+                  {formatDelta(eventTotals?.income ?? 0, metric.precision, metric.unit)}
                 </AppText>
               </View>
               <View style={styles.statBlock}>
