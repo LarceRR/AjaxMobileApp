@@ -14,19 +14,14 @@ import {
 import { useSQLiteContext } from 'expo-sqlite';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  Activity,
   CalendarDays,
   Check,
   Clock3,
-  Droplets,
-  Flame,
   Gauge,
   MapPin,
   Plus,
   RefreshCw,
-  Wallet,
   X,
-  Zap,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { SmoothAreaChart } from '../chart/SmoothAreaChart';
@@ -51,22 +46,7 @@ import type {
   MetricDirection,
   MetricReason,
 } from '../../features/metrics/types';
-
-const ICONS: Record<string, LucideIcon> = {
-  droplets: Droplets,
-  zap: Zap,
-  flame: Flame,
-  wallet: Wallet,
-  activity: Activity,
-  gauge: Gauge,
-};
-
-function getTint(color: string, theme: ThemeColors) {
-  if (color === 'info') return theme.info;
-  if (color === 'success') return theme.success;
-  if (color === 'warn') return theme.warn;
-  return theme.primary;
-}
+import { getMetricIcon, getMetricTint } from '../../features/metrics/metricAppearance';
 
 function formatDelta(value: number, precision: number, unit: string) {
   const formatted = (value / 10 ** precision).toLocaleString('ru-RU', {
@@ -182,8 +162,8 @@ export function MetricDetailsScreen() {
     );
   }
 
-  const MetricIcon = ICONS[metric.icon] ?? Gauge;
-  const tint = getTint(metric.color, theme);
+  const MetricIcon = getMetricIcon(metric.icon);
+  const tint = getMetricTint(metric.color, theme);
   const isEvent = metric.mode === 'event';
 
   const scrollContent = (
