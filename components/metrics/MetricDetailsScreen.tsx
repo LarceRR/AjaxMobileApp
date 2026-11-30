@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -21,6 +22,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
@@ -31,6 +33,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../Typography';
 import {
   createMetricEntry,
+  deleteMetricEntry,
   getMetricDetails,
   startNewMetricPeriod,
 } from '../../features/metrics/metricsRepository';
@@ -44,6 +47,7 @@ import {
 import type {
   MetricDetails,
   MetricDirection,
+  MetricEntry,
   MetricReason,
 } from '../../features/metrics/types';
 import { getMetricIcon, getMetricTint } from '../../features/metrics/metricAppearance';
@@ -68,6 +72,7 @@ export function MetricDetailsScreen() {
   const [entryOpen, setEntryOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
   const [selectedTrendIndex, setSelectedTrendIndex] = useState(0);
+  const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!metricId) return;
@@ -119,6 +124,39 @@ export function MetricDetailsScreen() {
 
   const trendIndex = Math.min(selectedTrendIndex, Math.max(0, trendPoints.length - 1));
   const selectedTrend = trendPoints[trendIndex];
+
+  const removeEntry = useCallback(async (entryId: string) => {
+    if (!metric?.id) return;
+    setDeletingEntryId(entryId);
+    try {
+      await deleteMetricEntry(db, metric.id, entryId);
+      await refresh();
+    } catch (err) {
+      Alert.alert(
+        'Не удалось удалить запись',
+        err instanceof Error ? err.message : 'Попробуй ещё раз.',
+      );
+    } finally {
+      setDeletingEntryId(null);
+    }
+  }, [db, metric?.id, refresh]);
+
+  const confirmDeleteEntry = (entry: MetricEntry) => {
+    const message = entry.kind === 'opening'
+      ? 'Это начальное значение периода. После удаления оно исчезнет из истории периода.'
+      : entry.kind === 'closing'
+        ? 'Это финальное показание завершённого периода. После удаления период останется завершённым, но финальное значение будет пустым.'
+        : 'Запись будет удалена из истории. Это действие нельзя отменить.';
+
+    Alert.alert('Удалить запись?', message, [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Удалить',
+        style: 'destructive',
+        onPress: () => { void removeEntry(entry.id); },
+      },
+    ]);
+  };
 
 
 
@@ -420,9 +458,32 @@ export function MetricDetailsScreen() {
                       </AppText>
                       <AppText variant="micro" color={theme.textMuted}>{details.periods.find((period) => period.id === entry.periodId)?.title ?? 'Период'}</AppText>
                     </View>
-                    <AppText variant="label" color={theme.textPrimary} numeric>
-                      {formatScaledValue(entry.valueScaled, metric)}
-                    </AppText>
+                    <View style={styles.entryTrailing}>
+                      <AppText variant="label" color={theme.textPrimary} numeric>
+                        {formatScaledValue(entry.valueScaled, metric)}
+                      </AppText>
+                      {deletingEntryId === entry.id ? (
+                        <ActivityIndicator size="small" color={theme.error} />
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Удалить запись"
+                          disabled={deletingEntryId !== null}
+                          onPress={() => confirmDeleteEntry(entry)}
+                          hitSlop={6}
+                          style={[
+                            styles.deleteEntryButton,
+                            {
+                              backgroundColor: theme.surfaceAccent,
+                              borderColor: theme.border,
+                              opacity: deletingEntryId !== null ? 0.45 : 1,
+                            },
+                          ]}
+                        >
+                          <Trash2 size={16} color={theme.error} />
+                        </Pressable>
+                      )}
+                    </View>
                   </View>
                 </View>
               ))}
@@ -814,6 +875,8 @@ const styles = StyleSheet.create({
   entryRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   entryDot: { width: 8, height: 8, borderRadius: 4 },
   entryMain: { flex: 1, minWidth: 0, gap: 3 },
+  entryTrailing: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  deleteEntryButton: { width: 32, height: 32, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 18 },
   secondaryButton: { paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
