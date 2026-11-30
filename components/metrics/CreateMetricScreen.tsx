@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import {
-  Activity,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -13,11 +12,11 @@ import {
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Stack, useRouter } from 'expo-router';
-import { Check, ChevronDown, Plus, X } from 'lucide-react-native';
+import { Activity, Check, ChevronDown, Plus, X } from 'lucide-react-native';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
 import { createMetric } from '../../features/metrics/metricsRepository';
-import { getMetricIcon, METRIC_ICON_OPTIONS } from '../../features/metrics/metricAppearance';
+import { getMetricIcon, getMetricTint, METRIC_ICON_OPTIONS } from '../../features/metrics/metricAppearance';
 import type { MetricMode } from '../../features/metrics/types';
 
 const UNIT_PRESETS: Record<MetricMode, string[]> = {
