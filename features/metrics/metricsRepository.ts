@@ -292,7 +292,18 @@ export async function getMetricDetails(
     metricId,
   );
   const entries = await db.getAllAsync<EntryRow>(
-    'SELECT * FROM metric_entries WHERE metric_id = ? ORDER BY occurred_at DESC, created_at DESC LIMIT 200',
+    `SELECT * FROM metric_entries
+     WHERE metric_id = ? AND (
+       kind IN ('opening', 'closing')
+       OR id IN (
+         SELECT id FROM metric_entries
+         WHERE metric_id = ? AND kind = 'regular'
+         ORDER BY occurred_at DESC, created_at DESC
+         LIMIT 200
+       )
+     )
+     ORDER BY occurred_at DESC, created_at DESC`,
+    metricId,
     metricId,
   );
 
