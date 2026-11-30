@@ -12,7 +12,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
-import { useSQLiteContext } from 'expo-sqlite';
+import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import {
   Activity,
@@ -377,6 +377,7 @@ export function MetricsCenterScreen() {
         <RelocationModal
           key="relocation"
           visible
+          db={db}
           theme={theme}
           metrics={metrics}
           onClose={() => setMoveOpen(false)}
@@ -666,14 +667,17 @@ function RelocationModal({
   visible,
   theme,
   metrics,
+  db,
   onClose,
   onCompleted,
 }: ModalProps & {
   metrics: MetricSummary[];
+  db: SQLiteDatabase;
   onCompleted: () => void;
 }) {
-  const db = useSQLiteContext();
-  const activeMetrics = metrics.filter((metric) => metric.activePeriodId);
+  const activeMetrics = Array.isArray(metrics)
+    ? metrics.filter((metric) => metric.activePeriodId)
+    : [];
   const [selectedIds, setSelectedIds] = useState<string[]>(() => activeMetrics.map((metric) => metric.id));
   const [location, setLocation] = useState('');
   const [note, setNote] = useState('');
