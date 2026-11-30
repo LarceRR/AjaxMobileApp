@@ -535,6 +535,7 @@ const createTheme = (seed: OKLCH, mode: ThemeMode): ThemeColors => {
   const background = color(spec.background);
   const surface = color(spec.surface);
   const surfaceAccent = color(spec.surfaceAccent);
+  const primary = color(spec.primary);
 
   // Text must be readable on all three surfaces.
   const textBackgrounds = [background, surface, surfaceAccent];
@@ -554,7 +555,7 @@ const createTheme = (seed: OKLCH, mode: ThemeMode): ThemeColors => {
     border: color(spec.border),
     borderAccent: color(spec.borderAccent),
 
-    primary: color(spec.primary),
+    primary,
     primaryMuted: color(spec.primaryMuted),
 
     ...createSemanticColors(mode),
@@ -564,8 +565,8 @@ const createTheme = (seed: OKLCH, mode: ThemeMode): ThemeColors => {
     textMuted: contrastColor(spec.textMuted),
     textSubtle: contrastColor(spec.textSubtle),
 
-    textOnAccent: getBestContrastText(surfaceAccent),
-    textOnAccentMuted: getMutedContrastText(surfaceAccent),
+    textOnAccent: getBestContrastText(primary),
+    textOnAccentMuted: getMutedContrastText(primary),
 
     iconMuted: contrastColor(spec.iconMuted),
   };
@@ -596,14 +597,14 @@ export const themes: Record<ThemeMode, ThemeColors> = {
     surfaceAccent: '#1C1C1C',
     border: '#262626',
     borderAccent: '#383838',
-    primary: '#EBEBEB',
+    primary: '#FFFFFF',
     primaryMuted: '#B7B7B7',
     textPrimary: '#F2F2F2',
     textSecondary: '#B7B7B7',
     textMuted: '#8C8C8C',
     textSubtle: '#6F6F6F',
-    textOnAccent: '#FFFFFF',
-    textOnAccentMuted: '#848484',
+    textOnAccent: '#000000',
+    textOnAccentMuted: '#333333',
     iconMuted: '#8F8F8F',
     info: '#0091FF',
     warn: '#FF9230',
