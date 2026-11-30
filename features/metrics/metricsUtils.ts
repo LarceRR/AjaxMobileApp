@@ -55,7 +55,7 @@ export function getReasonLabel(reason: MetricReason) {
 export function getLatestCounterDelta(entries: MetricEntry[]) {
   const relevant = [...entries]
     .filter((entry) => entry.kind !== 'closing')
-    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.createdAt.localeCompare(b.createdAt));
   if (relevant.length < 2) return null;
   const previous = relevant[relevant.length - 2];
   const latest = relevant[relevant.length - 1];
