@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -614,11 +615,7 @@ function RelocationModal({
     );
   };
 
-  const submit = async () => {
-    if (!location.trim()) {
-      setError('Укажи новый адрес или название объекта.');
-      return;
-    }
+  const performMove = async () => {
     setSaving(true);
     setError(null);
     try {
@@ -636,6 +633,25 @@ function RelocationModal({
     } finally {
       setSaving(false);
     }
+  };
+
+  const submit = () => {
+    if (!location.trim()) {
+      setError('Укажи новый адрес или название объекта.');
+      return;
+    }
+    if (selectedIds.length === 0) {
+      setError('Выбери хотя бы один показатель.');
+      return;
+    }
+    Alert.alert(
+      'Завершить текущие периоды?',
+      `Для ${selectedIds.length} показателей будут закрыты текущие периоды и созданы новые для объекта «${location.trim()}». Старые записи сохранятся, но финальные показания не будут придуманы автоматически.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Начать новые периоды', style: 'destructive', onPress: () => void performMove() },
+      ],
+    );
   };
 
   return (
@@ -707,7 +723,7 @@ function RelocationModal({
             <Pressable
               accessibilityRole="button"
               disabled={saving || selectedIds.length === 0}
-              onPress={() => void submit()}
+              onPress={submit}
               style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving || selectedIds.length === 0 ? 0.55 : 1 }]}
             >
               {saving ? <ActivityIndicator color={theme.background} /> : <Home color={theme.background} size={18} />}
