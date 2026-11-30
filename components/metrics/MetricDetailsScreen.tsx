@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,7 +16,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Activity,
   ArrowLeft,
-  Archive,
   CalendarDays,
   Check,
   Clock3,
@@ -36,7 +34,6 @@ import { themes, type ThemeColors } from '../../theme/colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../Typography';
 import {
-  archiveMetric,
   createMetricEntry,
   getMetricDetails,
   startNewMetricPeriod,
@@ -142,23 +139,7 @@ export function MetricDetailsScreen() {
     return Math.round(sum / currentEntries.length);
   }, [currentEntries, metric]);
 
-  const confirmArchive = () => {
-    Alert.alert(
-      'Переместить в архив?',
-      'Показатель исчезнет из активного списка, но его периоды и записи останутся сохранены.',
-      [
-        { text: 'Отмена', style: 'cancel' },
-        {
-          text: 'В архив',
-          style: 'destructive',
-          onPress: () => {
-            if (!metric) return;
-            void archiveMetric(db, metric.id).then(() => router.replace('/metrics'));
-          },
-        },
-      ],
-    );
-  };
+
 
   if (loading) {
     return (
@@ -195,9 +176,6 @@ export function MetricDetailsScreen() {
             <AppText variant="caption" color={theme.textMuted}>{getModeLabel(metric.mode).toLocaleUpperCase('ru-RU')}</AppText>
             <AppText variant="screenTitle" color={theme.textPrimary} numberOfLines={1}>{metric.name}</AppText>
           </View>
-          <Pressable onPress={confirmArchive} hitSlop={8} style={[styles.backButton, { backgroundColor: theme.surface }]}>
-            <Archive color={theme.textSecondary} size={18} />
-          </Pressable>
         </View>
 
         <View style={[styles.heroCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -402,6 +380,7 @@ export function MetricDetailsScreen() {
       </ScrollView>
 
       <EntryModal
+        key={entryOpen ? 'open' : 'closed'}
         visible={entryOpen}
         theme={theme}
         mode={metric.mode}
@@ -414,6 +393,7 @@ export function MetricDetailsScreen() {
         }}
       />
       <NewPeriodModal
+        key={periodOpen ? 'open' : 'closed'}
         visible={periodOpen}
         theme={theme}
         currentLocation={activePeriod?.locationLabel ?? ''}
