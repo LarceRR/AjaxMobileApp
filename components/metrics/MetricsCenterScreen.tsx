@@ -23,14 +23,12 @@ import {
   Home,
   Plus,
   Search,
-  Wallet,
   X,
 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
 import {
-  createMetric,
   getMetricSummaries,
   startGroupMetricPeriod,
 } from '../../features/metrics/metricsRepository';
