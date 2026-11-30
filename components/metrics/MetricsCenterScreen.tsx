@@ -176,7 +176,7 @@ export function MetricsCenterScreen() {
             onPress={() => setCreateOpen(true)}
             style={[styles.primaryIconButton, { backgroundColor: theme.primary }]}
           >
-            <Plus color={theme.textOnAccent} size={21} />
+            <Plus color={theme.background} size={21} />
           </Pressable>
         </View>
 
@@ -231,7 +231,7 @@ export function MetricsCenterScreen() {
                   },
                 ]}
               >
-                <AppText variant="label" color={selected ? theme.textOnAccent : theme.textSecondary}>
+                <AppText variant="label" color={selected ? theme.background : theme.textSecondary}>
                   {item.label}
                 </AppText>
               </Pressable>
@@ -266,7 +266,7 @@ export function MetricsCenterScreen() {
           <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <AppText variant="bodySmall" color={theme.error}>{loadError}</AppText>
             <Pressable onPress={() => void refresh()} style={[styles.retryButton, { backgroundColor: theme.primary }]}>
-              <AppText variant="label" color={theme.textOnAccent}>Повторить</AppText>
+              <AppText variant="label" color={theme.background}>Повторить</AppText>
             </Pressable>
           </View>
         ) : visibleMetrics.length > 0 ? (
@@ -334,8 +334,8 @@ export function MetricsCenterScreen() {
                 onPress={() => setCreateOpen(true)}
                 style={[styles.createCta, { backgroundColor: theme.primary }]}
               >
-                <Plus color={theme.textOnAccent} size={18} />
-                <AppText variant="label" color={theme.textOnAccent}>Создать первый показатель</AppText>
+                <Plus color={theme.background} size={18} />
+                <AppText variant="label" color={theme.background}>Создать первый показатель</AppText>
               </Pressable>
             ) : null}
           </View>
@@ -578,8 +578,8 @@ function CreateMetricModal({
               onPress={() => void submit()}
               style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}
             >
-              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Plus color={theme.textOnAccent} size={18} />}
-              <AppText variant="button" color={theme.textOnAccent}>Создать показатель</AppText>
+              {saving ? <ActivityIndicator color={theme.background} /> : <Plus color={theme.background} size={18} />}
+              <AppText variant="button" color={theme.background}>Создать показатель</AppText>
             </Pressable>
           </ScrollView>
         </View>
@@ -681,7 +681,7 @@ function RelocationModal({
                     {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}
                     <Pressable onPress={() => toggle(metric.id)} style={styles.selectionRow}>
                       <View style={[styles.checkBox, { borderColor: checked ? theme.primary : theme.border, backgroundColor: checked ? theme.primary : 'transparent' }]}>
-                        {checked ? <Check color={theme.textOnAccent} size={13} /> : null}
+                        {checked ? <Check color={theme.background} size={13} /> : null}
                       </View>
                       <Icon color={theme.iconMuted} size={18} />
                       <View style={styles.selectionText}>
@@ -712,8 +712,8 @@ function RelocationModal({
               onPress={() => void submit()}
               style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving || selectedIds.length === 0 ? 0.55 : 1 }]}
             >
-              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Home color={theme.textOnAccent} size={18} />}
-              <AppText variant="button" color={theme.textOnAccent}>Начать новые периоды</AppText>
+              {saving ? <ActivityIndicator color={theme.background} /> : <Home color={theme.background} size={18} />}
+              <AppText variant="button" color={theme.background}>Начать новые периоды</AppText>
             </Pressable>
           </ScrollView>
         </View>
