@@ -32,7 +32,6 @@ export default function MetricsLayout() {
         headerShown: true,
         headerTintColor: theme.primary,
         headerTitleStyle: { color: theme.textPrimary },
-        headerStyle: { backgroundColor: theme.background },
         contentStyle: { backgroundColor: theme.background },
         ...iosHeaderOptions,
         ...androidHeaderOptions,
