@@ -1,0 +1,599 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+import type {
+  CreateEntryInput,
+  CreateMetricInput,
+  Metric,
+  MetricDetails,
+  MetricEntry,
+  MetricPeriod,
+  MetricReason,
+  MetricSummary,
+  StartGroupPeriodInput,
+  StartNewPeriodInput,
+} from './types';
+
+const DATABASE_VERSION = 1;
+
+type MetricRow = {
+  id: string;
+  name: string;
+  mode: Metric['mode'];
+  category_id: string;
+  unit: string;
+  precision: number;
+  icon: string;
+  color: string;
+  aggregation: Metric['aggregation'];
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  active_period_id: string | null;
+  active_period_title: string | null;
+  active_period_started_at: string | null;
+  active_location_label: string | null;
+  active_meter_serial_number: string | null;
+  latest_value_scaled: number | null;
+  latest_entry_at: string | null;
+  period_count: number;
+  entry_count: number;
+};
+
+type PeriodRow = {
+  id: string;
+  metric_id: string;
+  title: string;
+  reason: MetricReason;
+  status: 'active' | 'closed';
+  started_at: string;
+  ended_at: string | null;
+  location_label: string | null;
+  meter_serial_number: string | null;
+  transition_group_id: string | null;
+  note: string | null;
+};
+
+type EntryRow = {
+  id: string;
+  metric_id: string;
+  period_id: string;
+  value_scaled: number;
+  occurred_at: string;
+  note: string | null;
+  category_id: string | null;
+  direction: 'expense' | 'income' | null;
+  kind: 'opening' | 'regular' | 'closing';
+  created_at: string;
+  updated_at: string;
+};
+
+function createId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function toScaledValue(value: string | undefined, precision: number): number | null {
+  if (value === undefined || value.trim() === '') return null;
+  const normalized = value.trim().replace(/\s/g, '').replace(',', '.');
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) {
+    throw new Error('Введите корректное числовое значение.');
+  }
+  const scaled = Math.round(parsed * 10 ** precision);
+  if (!Number.isSafeInteger(scaled)) {
+    throw new Error('Значение слишком большое.');
+  }
+  return scaled;
+}
+
+function mapMetric(row: MetricRow): MetricSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    mode: row.mode,
+    categoryId: row.category_id,
+    unit: row.unit,
+    precision: row.precision,
+    icon: row.icon,
+    color: row.color,
+    aggregation: row.aggregation,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    archivedAt: row.archived_at,
+    activePeriodId: row.active_period_id,
+    activePeriodTitle: row.active_period_title,
+    activePeriodStartedAt: row.active_period_started_at,
+    activeLocationLabel: row.active_location_label,
+    activeMeterSerialNumber: row.active_meter_serial_number,
+    latestValueScaled: row.latest_value_scaled,
+    latestEntryAt: row.latest_entry_at,
+    periodCount: row.period_count ?? 0,
+    entryCount: row.entry_count ?? 0,
+  };
+}
+
+function mapPeriod(row: PeriodRow): MetricPeriod {
+  return {
+    id: row.id,
+    metricId: row.metric_id,
+    title: row.title,
+    reason: row.reason,
+    status: row.status,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    locationLabel: row.location_label,
+    meterSerialNumber: row.meter_serial_number,
+    transitionGroupId: row.transition_group_id,
+    note: row.note,
+  };
+}
+
+function mapEntry(row: EntryRow): MetricEntry {
+  return {
+    id: row.id,
+    metricId: row.metric_id,
+    periodId: row.period_id,
+    valueScaled: row.value_scaled,
+    occurredAt: row.occurred_at,
+    note: row.note,
+    categoryId: row.category_id,
+    direction: row.direction,
+    kind: row.kind,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const SUMMARY_SELECT = `
+SELECT
+  m.id,
+  m.name,
+  m.mode,
+  m.category_id,
+  m.unit,
+  m.precision,
+  m.icon,
+  m.color,
+  m.aggregation,
+  m.created_at,
+  m.updated_at,
+  m.archived_at,
+  p.id AS active_period_id,
+  p.title AS active_period_title,
+  p.started_at AS active_period_started_at,
+  p.location_label AS active_location_label,
+  p.meter_serial_number AS active_meter_serial_number,
+  (
+    SELECT e.value_scaled
+    FROM metric_entries e
+    WHERE e.metric_id = m.id
+    ORDER BY e.occurred_at DESC, e.created_at DESC
+    LIMIT 1
+  ) AS latest_value_scaled,
+  (
+    SELECT e.occurred_at
+    FROM metric_entries e
+    WHERE e.metric_id = m.id
+    ORDER BY e.occurred_at DESC, e.created_at DESC
+    LIMIT 1
+  ) AS latest_entry_at,
+  (SELECT COUNT(*) FROM metric_periods mp WHERE mp.metric_id = m.id) AS period_count,
+  (SELECT COUNT(*) FROM metric_entries me WHERE me.metric_id = m.id) AS entry_count
+FROM metrics m
+LEFT JOIN metric_periods p
+  ON p.metric_id = m.id AND p.status = 'active'
+`;
+
+export async function migrateMetricsDb(db: SQLiteDatabase) {
+  const result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const currentVersion = result?.user_version ?? 0;
+  if (currentVersion >= DATABASE_VERSION) return;
+
+  await db.execAsync(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS metrics (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK (mode IN ('counter', 'event', 'measurement')),
+      category_id TEXT NOT NULL,
+      unit TEXT NOT NULL,
+      precision INTEGER NOT NULL DEFAULT 2 CHECK (precision BETWEEN 0 AND 6),
+      icon TEXT NOT NULL DEFAULT 'gauge',
+      color TEXT NOT NULL,
+      aggregation TEXT NOT NULL DEFAULT 'latest'
+        CHECK (aggregation IN ('sum', 'latest', 'average', 'min', 'max')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      archived_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS metric_periods (
+      id TEXT PRIMARY KEY NOT NULL,
+      metric_id TEXT NOT NULL REFERENCES metrics(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      reason TEXT NOT NULL
+        CHECK (reason IN ('initial', 'relocation', 'meter_replacement', 'reset', 'other')),
+      status TEXT NOT NULL CHECK (status IN ('active', 'closed')),
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      location_label TEXT,
+      meter_serial_number TEXT,
+      transition_group_id TEXT,
+      note TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_metric_period_one_active
+      ON metric_periods(metric_id) WHERE status = 'active';
+    CREATE INDEX IF NOT EXISTS idx_metric_period_history
+      ON metric_periods(metric_id, started_at DESC);
+
+    CREATE TABLE IF NOT EXISTS metric_entries (
+      id TEXT PRIMARY KEY NOT NULL,
+      metric_id TEXT NOT NULL REFERENCES metrics(id) ON DELETE CASCADE,
+      period_id TEXT NOT NULL REFERENCES metric_periods(id) ON DELETE CASCADE,
+      value_scaled INTEGER NOT NULL,
+      occurred_at TEXT NOT NULL,
+      note TEXT,
+      category_id TEXT,
+      direction TEXT CHECK (direction IN ('expense', 'income') OR direction IS NULL),
+      kind TEXT NOT NULL DEFAULT 'regular'
+        CHECK (kind IN ('opening', 'regular', 'closing')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_metric_entries_history
+      ON metric_entries(metric_id, period_id, occurred_at DESC);
+  `);
+
+  await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION};`);
+}
+
+export async function getMetricSummaries(
+  db: SQLiteDatabase,
+  options?: { search?: string; mode?: string; limit?: number; includeArchived?: boolean },
+): Promise<MetricSummary[]> {
+  const clauses: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (!options?.includeArchived) clauses.push('m.archived_at IS NULL');
+  if (options?.mode && options.mode !== 'all') {
+    clauses.push('m.mode = ?');
+    params.push(options.mode);
+  }
+  if (options?.search?.trim()) {
+    clauses.push('(m.name LIKE ? OR m.category_id LIKE ? OR m.unit LIKE ? OR p.location_label LIKE ?)');
+    const term = `%${options.search.trim()}%`;
+    params.push(term, term, term, term);
+  }
+
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const limit = Math.max(1, Math.min(options?.limit ?? 200, 500));
+  const rows = await db.getAllAsync<MetricRow>(
+    `${SUMMARY_SELECT} ${where} ORDER BY m.updated_at DESC LIMIT ${limit}`,
+    ...params,
+  );
+  return rows.map(mapMetric);
+}
+
+export async function getMetricDetails(
+  db: SQLiteDatabase,
+  metricId: string,
+): Promise<MetricDetails | null> {
+  const row = await db.getFirstAsync<MetricRow>(
+    `${SUMMARY_SELECT} WHERE m.id = ? LIMIT 1`,
+    metricId,
+  );
+  if (!row) return null;
+
+  const periods = await db.getAllAsync<PeriodRow>(
+    'SELECT * FROM metric_periods WHERE metric_id = ? ORDER BY started_at DESC',
+    metricId,
+  );
+  const entries = await db.getAllAsync<EntryRow>(
+    'SELECT * FROM metric_entries WHERE metric_id = ? ORDER BY occurred_at DESC, created_at DESC LIMIT 200',
+    metricId,
+  );
+
+  return {
+    metric: mapMetric(row),
+    periods: periods.map(mapPeriod),
+    entries: entries.map(mapEntry),
+  };
+}
+
+export async function createMetric(
+  db: SQLiteDatabase,
+  input: CreateMetricInput,
+): Promise<string> {
+  const name = input.name.trim();
+  const unit = input.unit.trim();
+  if (!name) throw new Error('Укажите название показателя.');
+  if (!unit) throw new Error('Укажите единицу измерения.');
+
+  const id = createId();
+  const periodId = createId();
+  const now = input.startAt ?? new Date().toISOString();
+  const precision = Math.max(0, Math.min(6, input.precision));
+  const openingValue = toScaledValue(input.initialValue, precision);
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO metrics
+       (id, name, mode, category_id, unit, precision, icon, color, aggregation, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      name,
+      input.mode,
+      input.categoryId,
+      unit,
+      precision,
+      input.icon,
+      input.color,
+      input.mode === 'event' ? 'sum' : input.mode === 'counter' ? 'latest' : 'average',
+      now,
+      now,
+    );
+
+    await db.runAsync(
+      `INSERT INTO metric_periods
+       (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number)
+       VALUES (?, ?, ?, 'initial', 'active', ?, ?, ?)`,
+      periodId,
+      id,
+      'Период 1',
+      now,
+      input.locationLabel?.trim() || null,
+      input.meterSerialNumber?.trim() || null,
+    );
+
+    if (openingValue !== null) {
+      await insertEntry(db, {
+        id: createId(),
+        metricId: id,
+        periodId,
+        valueScaled: openingValue,
+        occurredAt: now,
+        kind: 'opening',
+        direction: null,
+        note: 'Начальное значение',
+      });
+    }
+  });
+
+  return id;
+}
+
+async function insertEntry(
+  db: SQLiteDatabase,
+  entry: {
+    id: string;
+    metricId: string;
+    periodId: string;
+    valueScaled: number;
+    occurredAt: string;
+    kind: 'opening' | 'regular' | 'closing';
+    direction: 'expense' | 'income' | null;
+    note?: string | null;
+    categoryId?: string | null;
+  },
+) {
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO metric_entries
+     (id, metric_id, period_id, value_scaled, occurred_at, note, category_id, direction, kind, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    entry.id,
+    entry.metricId,
+    entry.periodId,
+    entry.valueScaled,
+    entry.occurredAt,
+    entry.note ?? null,
+    entry.categoryId ?? null,
+    entry.direction,
+    entry.kind,
+    now,
+    now,
+  );
+}
+
+export async function createMetricEntry(
+  db: SQLiteDatabase,
+  input: CreateEntryInput,
+): Promise<void> {
+  const metric = await db.getFirstAsync<{
+    mode: Metric['mode'];
+    precision: number;
+    updated_at: string;
+  }>('SELECT mode, precision, updated_at FROM metrics WHERE id = ? AND archived_at IS NULL', input.metricId);
+  if (!metric) throw new Error('Показатель не найден или находится в архиве.');
+
+  const period = await db.getFirstAsync<{ id: string }>(
+    `SELECT id FROM metric_periods
+     WHERE metric_id = ? AND status = 'active'
+     ORDER BY started_at DESC LIMIT 1`,
+    input.metricId,
+  );
+  if (!period) throw new Error('У показателя нет активного периода. Создайте новый период.');
+
+  const valueScaled = toScaledValue(input.value, metric.precision);
+  if (valueScaled === null) throw new Error('Введите значение.');
+
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    await insertEntry(db, {
+      id: createId(),
+      metricId: input.metricId,
+      periodId: period.id,
+      valueScaled,
+      occurredAt: input.occurredAt ?? now,
+      kind: 'regular',
+      direction: metric.mode === 'event' ? input.direction ?? 'expense' : null,
+      note: input.note?.trim() || null,
+      categoryId: input.categoryId?.trim() || null,
+    });
+    await db.runAsync(
+      'UPDATE metrics SET updated_at = ? WHERE id = ?',
+      now,
+      input.metricId,
+    );
+  });
+}
+
+export async function startNewMetricPeriod(
+  db: SQLiteDatabase,
+  input: StartNewPeriodInput,
+): Promise<void> {
+  const metric = await db.getFirstAsync<{
+    id: string;
+    precision: number;
+    mode: Metric['mode'];
+  }>(
+    'SELECT id, precision, mode FROM metrics WHERE id = ? AND archived_at IS NULL',
+    input.metricId,
+  );
+  if (!metric) throw new Error('Показатель не найден.');
+
+  const now = input.startedAt ?? new Date().toISOString();
+  const openingValue = toScaledValue(input.openingValue, metric.precision);
+  const closingValue = toScaledValue(input.closingValue, metric.precision);
+  const nextPeriodId = createId();
+
+  await db.withTransactionAsync(async () => {
+    const currentPeriod = await db.getFirstAsync<{ id: string; title: string }>(
+      `SELECT id, title FROM metric_periods
+       WHERE metric_id = ? AND status = 'active'
+       LIMIT 1`,
+      input.metricId,
+    );
+    if (!currentPeriod) throw new Error('Нет активного периода для завершения.');
+
+    if (closingValue !== null) {
+      await insertEntry(db, {
+        id: createId(),
+        metricId: metric.id,
+        periodId: currentPeriod.id,
+        valueScaled: closingValue,
+        occurredAt: now,
+        kind: 'closing',
+        direction: null,
+        note: 'Финальное показание периода',
+      });
+    }
+
+    await db.runAsync(
+      `UPDATE metric_periods
+       SET status = 'closed', ended_at = ?, note = COALESCE(note, ?)
+       WHERE id = ? AND status = 'active'`,
+      now,
+      input.note?.trim() || null,
+      currentPeriod.id,
+    );
+
+    const countRow = await db.getFirstAsync<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM metric_periods WHERE metric_id = ?',
+      input.metricId,
+    );
+    const periodNumber = (countRow?.total ?? 1) + 1;
+
+    await db.runAsync(
+      `INSERT INTO metric_periods
+       (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number, note)
+       VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+      nextPeriodId,
+      metric.id,
+      `Период ${periodNumber}`,
+      input.reason,
+      now,
+      input.locationLabel?.trim() || null,
+      input.meterSerialNumber?.trim() || null,
+      input.note?.trim() || null,
+    );
+
+    if (openingValue !== null) {
+      await insertEntry(db, {
+        id: createId(),
+        metricId: metric.id,
+        periodId: nextPeriodId,
+        valueScaled: openingValue,
+        occurredAt: now,
+        kind: 'opening',
+        direction: null,
+        note: 'Начальное значение нового периода',
+      });
+    }
+
+    await db.runAsync(
+      'UPDATE metrics SET updated_at = ? WHERE id = ?',
+      now,
+      metric.id,
+    );
+  });
+}
+
+export async function startGroupMetricPeriod(
+  db: SQLiteDatabase,
+  input: StartGroupPeriodInput,
+): Promise<void> {
+  const metricIds = [...new Set(input.metricIds)];
+  if (metricIds.length === 0) throw new Error('Выберите хотя бы один показатель.');
+  const now = input.startedAt ?? new Date().toISOString();
+  const groupId = createId();
+
+  await db.withTransactionAsync(async () => {
+    for (const metricId of metricIds) {
+      const metric = await db.getFirstAsync<{ id: string }>(
+        'SELECT id FROM metrics WHERE id = ? AND archived_at IS NULL',
+        metricId,
+      );
+      if (!metric) continue;
+
+      const currentPeriod = await db.getFirstAsync<{ id: string }>(
+        `SELECT id FROM metric_periods
+         WHERE metric_id = ? AND status = 'active'
+         LIMIT 1`,
+        metricId,
+      );
+      if (!currentPeriod) continue;
+
+      await db.runAsync(
+        `UPDATE metric_periods
+         SET status = 'closed', ended_at = ?, note = COALESCE(note, ?)
+         WHERE id = ? AND status = 'active'`,
+        now,
+        input.note?.trim() || 'Переезд',
+        currentPeriod.id,
+      );
+
+      const countRow = await db.getFirstAsync<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM metric_periods WHERE metric_id = ?',
+        metricId,
+      );
+
+      await db.runAsync(
+        `INSERT INTO metric_periods
+         (id, metric_id, title, reason, status, started_at, location_label, transition_group_id, note)
+         VALUES (?, ?, ?, 'relocation', 'active', ?, ?, ?, ?)`,
+        createId(),
+        metricId,
+        `Период ${(countRow?.total ?? 1) + 1}`,
+        now,
+        input.locationLabel.trim(),
+        groupId,
+        input.note?.trim() || 'Новый период после переезда',
+      );
+
+      await db.runAsync('UPDATE metrics SET updated_at = ? WHERE id = ?', now, metricId);
+    }
+  });
+}
+
+export async function archiveMetric(db: SQLiteDatabase, metricId: string) {
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'UPDATE metrics SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL',
+    now,
+    now,
+    metricId,
+  );
+}
