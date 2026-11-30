@@ -153,7 +153,7 @@ export function MetricsPreview({ theme }: MetricsPreviewProps) {
               onPress={() => router.push('/metrics')}
               style={[styles.addButton, { backgroundColor: theme.primary }]}
             >
-              <Plus color={theme.background} size={18} />
+              <Plus color={theme.textOnAccent} size={18} />
             </Pressable>
           </View>
         )}
