@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Stack, useRouter } from 'expo-router';
-import { Activity, Check, ChevronDown, Plus, Search, X } from 'lucide-react-native';
+import { Check, ChevronDown, Plus, Search, X } from 'lucide-react-native';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
 import { createMetric } from '../../features/metrics/metricsRepository';
@@ -57,11 +57,6 @@ function defaultColor(mode: MetricMode) {
   if (mode === 'counter') return 'info';
   if (mode === 'event') return 'success';
   return 'warn';
-}
-
-function normalizeHexColor(value: string) {
-  const normalized = value.trim().replace(/^#/, '');
-  return /^[0-9a-f]{6}$/i.test(normalized) ? '#' + normalized.toUpperCase() : null;
 }
 
 function makePickerColors() {
@@ -142,7 +137,7 @@ export function CreateMetricScreen() {
 
   const SelectedIcon = getMetricIcon(selectedIcon);
   const visibleIcons = METRIC_ICON_OPTIONS.filter((item) => item.value.includes(iconSearch.trim().toLowerCase()) || item.label.toLowerCase().includes(iconSearch.trim().toLowerCase()));
-  const visibleColorOptions = [...colorOptions, ...CUSTOM_COLORS.slice(0, 4).map((color) => ({ value: color, color, label: color }))];
+  const visibleColorOptions = [...colorOptions, ...CUSTOM_COLORS.slice(0, 3).map((color) => ({ value: color, color, label: color }))];
 
   return (
     <>
