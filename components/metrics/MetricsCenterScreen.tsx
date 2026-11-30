@@ -669,6 +669,9 @@ function RelocationModal({
   const [selectedIds, setSelectedIds] = useState<string[]>(() => activeMetrics.map((metric) => metric.id));
   const [location, setLocation] = useState('');
   const [note, setNote] = useState('');
+  const [closingValues, setClosingValues] = useState<Record<string, string>>({});
+  const [openingValues, setOpeningValues] = useState<Record<string, string>>({});
+  const [meterSerialNumbers, setMeterSerialNumbers] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -686,6 +689,9 @@ function RelocationModal({
         metricIds: selectedIds,
         reason: 'relocation',
         locationLabel: location.trim(),
+        closingValues,
+        openingValues,
+        meterSerialNumbers,
         note: note.trim() || 'Переезд',
       });
       setLocation('');
@@ -709,7 +715,7 @@ function RelocationModal({
     }
     Alert.alert(
       'Завершить текущие периоды?',
-      `Для ${selectedIds.length} показателей будут закрыты текущие периоды и созданы новые для объекта «${location.trim()}». Старые записи сохранятся, но финальные показания не будут придуманы автоматически.`,
+      `Для ${selectedIds.length} показателей будут закрыты текущие периоды и созданы новые для объекта «${location.trim()}». Заполненные финальные и начальные значения сохранятся; пустые останутся неизвестными.`,
       [
         { text: 'Отмена', style: 'cancel' },
         { text: 'Начать новые периоды', style: 'destructive', onPress: () => void performMove() },
@@ -763,9 +769,48 @@ function RelocationModal({
                       <Icon color={theme.iconMuted} size={18} />
                       <View style={styles.selectionText}>
                         <AppText variant="bodySmall" color={theme.textPrimary}>{metric.name}</AppText>
-                        <AppText variant="caption" color={theme.textMuted}>{getModeLabel(metric.mode)}</AppText>
+                        <AppText variant="caption" color={theme.textMuted}>
+                          {getModeLabel(metric.mode)} · сейчас {formatScaledValue(metric.latestValueScaled, metric)}
+                        </AppText>
                       </View>
                     </Pressable>
+                    {checked && metric.mode !== 'event' ? (
+                      <View style={styles.moveValues}>
+                        <View style={styles.flexField}>
+                          <AppText variant="micro" color={theme.textMuted}>ФИНАЛЬНОЕ</AppText>
+                          <TextInput
+                            value={closingValues[metric.id] ?? ''}
+                            onChangeText={(value) => setClosingValues((current) => ({ ...current, [metric.id]: value }))}
+                            placeholder="Необязательно"
+                            keyboardType="decimal-pad"
+                            placeholderTextColor={theme.textMuted}
+                            style={[styles.compactInput, { color: theme.textPrimary, backgroundColor: theme.background, borderColor: theme.border }]}
+                          />
+                        </View>
+                        <View style={styles.flexField}>
+                          <AppText variant="micro" color={theme.textMuted}>НАЧАЛЬНОЕ</AppText>
+                          <TextInput
+                            value={openingValues[metric.id] ?? ''}
+                            onChangeText={(value) => setOpeningValues((current) => ({ ...current, [metric.id]: value }))}
+                            placeholder="Необязательно"
+                            keyboardType="decimal-pad"
+                            placeholderTextColor={theme.textMuted}
+                            style={[styles.compactInput, { color: theme.textPrimary, backgroundColor: theme.background, borderColor: theme.border }]}
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+                    {checked && metric.mode === 'counter' ? (
+                      <View style={styles.serialInputWrap}>
+                        <TextInput
+                          value={meterSerialNumbers[metric.id] ?? ''}
+                          onChangeText={(value) => setMeterSerialNumbers((current) => ({ ...current, [metric.id]: value }))}
+                          placeholder="Номер нового счётчика (необязательно)"
+                          placeholderTextColor={theme.textMuted}
+                          style={[styles.compactInput, { color: theme.textPrimary, backgroundColor: theme.background, borderColor: theme.border }]}
+                        />
+                      </View>
+                    ) : null}
                   </View>
                 );
               })}
@@ -957,6 +1002,9 @@ const styles = StyleSheet.create({
   submitButton: { minHeight: 50, borderRadius: 15, flexDirection: 'row', gap: 9, alignItems: 'center', justifyContent: 'center', marginTop: 3 },
   selectionCard: { borderWidth: 1, borderRadius: 15, paddingHorizontal: 12 },
   selectionRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  moveValues: { flexDirection: 'row', gap: 8, paddingLeft: 48, paddingBottom: 8 },
+  serialInputWrap: { paddingLeft: 48, paddingBottom: 10 },
+  compactInput: { minHeight: 39, borderWidth: 1, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 7, fontSize: 13 },
   selectionText: { flex: 1, gap: 2 },
   checkBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
 });
