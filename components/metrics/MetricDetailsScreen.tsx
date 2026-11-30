@@ -30,6 +30,8 @@ import {
   Zap,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import { SmoothAreaChart } from '../chart/SmoothAreaChart';
+import type { ChartPoint } from '../chart/types';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../Typography';
@@ -86,6 +88,7 @@ export function MetricDetailsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
+  const [selectedTrendIndex, setSelectedTrendIndex] = useState(0);
 
   const refresh = useCallback(async () => {
     if (!metricId) return;
@@ -130,7 +133,18 @@ export function MetricDetailsScreen() {
     const income = monthEntries
       .filter((entry) => entry.direction === 'income')
       .reduce((sum, entry) => sum + entry.valueScaled, 0);
-    return { expenses, income, balance: income - expenses, count: monthEntries.length };
+    const categoryTotals = new Map<string, number>();
+    monthEntries
+      .filter((entry) => entry.direction !== 'income')
+      .forEach((entry) => {
+        const category = entry.categoryId || 'Без категории';
+        categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + entry.valueScaled);
+      });
+    const categories = [...categoryTotals.entries()]
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 4);
+    return { expenses, income, balance: income - expenses, count: monthEntries.length, categories };
   }, [currentEntries, metric]);
 
   const measurementAverage = useMemo(() => {
@@ -138,6 +152,19 @@ export function MetricDetailsScreen() {
     const sum = currentEntries.reduce((total, entry) => total + entry.valueScaled, 0);
     return Math.round(sum / currentEntries.length);
   }, [currentEntries, metric]);
+
+  const trendPoints = useMemo<ChartPoint[]>(() => {
+    if (!metric || metric.mode === 'event') return [];
+    return [...currentEntries]
+      .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.createdAt.localeCompare(b.createdAt))
+      .map((entry) => ({
+        value: entry.valueScaled / 10 ** metric.precision,
+        label: formatDate(entry.occurredAt, { day: 'numeric', month: 'short' }),
+      }));
+  }, [currentEntries, metric]);
+
+  const trendIndex = Math.min(selectedTrendIndex, Math.max(0, trendPoints.length - 1));
+  const selectedTrend = trendPoints[trendIndex];
 
 
 
@@ -264,6 +291,59 @@ export function MetricDetailsScreen() {
             <AppText variant="label" color={theme.textPrimary}>Новый период</AppText>
           </Pressable>
         </View>
+
+        {trendPoints.length >= 2 && selectedTrend ? (
+          <View style={[styles.trendCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleBlock}>
+                <AppText variant="sectionTitle" color={theme.textPrimary}>Динамика</AppText>
+                <AppText variant="caption" color={theme.textMuted}>Значения текущего периода</AppText>
+              </View>
+              <View style={styles.trendValue}>
+                <AppText variant="label" color={theme.textPrimary} numeric>
+                  {formatScaledValue(Math.round(selectedTrend.value * 10 ** metric.precision), metric)}
+                </AppText>
+                <AppText variant="caption" color={theme.textMuted}>{selectedTrend.label}</AppText>
+              </View>
+            </View>
+            <SmoothAreaChart
+              points={trendPoints}
+              color={tint}
+              selectedIndex={trendIndex}
+              onSelectIndex={setSelectedTrendIndex}
+            />
+            <View style={styles.trendFoot}>
+              <AppText variant="micro" color={theme.textMuted}>НАЧАЛО</AppText>
+              <AppText variant="micro" color={theme.textMuted}>ПОСЛЕДНЯЯ ЗАПИСЬ</AppText>
+            </View>
+          </View>
+        ) : null}
+
+        {metric.mode === 'event' && eventTotals && eventTotals.categories.length > 0 ? (
+          <View style={[styles.categoryCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={styles.sectionTitleBlock}>
+              <AppText variant="sectionTitle" color={theme.textPrimary}>Расходы по категориям</AppText>
+              <AppText variant="caption" color={theme.textMuted}>Текущий календарный месяц</AppText>
+            </View>
+            {eventTotals.categories.map((category) => {
+              const maxValue = Math.max(1, eventTotals.categories[0]?.value ?? 1);
+              const ratio = Math.max(3, (category.value / maxValue) * 100);
+              return (
+                <View key={category.name} style={styles.categoryRow}>
+                  <View style={styles.categoryHeading}>
+                    <AppText variant="label" color={theme.textPrimary}>{category.name}</AppText>
+                    <AppText variant="caption" color={theme.textSecondary} numeric>
+                      {formatScaledValue(category.value, metric)}
+                    </AppText>
+                  </View>
+                  <View style={[styles.categoryTrack, { backgroundColor: theme.surfaceAccent }]}>
+                    <View style={[styles.categoryFill, { width: `${ratio}%`, backgroundColor: tint }]} />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
 
         {metric.activePeriodId ? (
           <View style={[styles.periodCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -719,6 +799,14 @@ const styles = StyleSheet.create({
   actionButton: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 9 },
   secondaryAction: { borderWidth: 1 },
   periodCard: { borderWidth: 1, borderRadius: 18, padding: 15, gap: 13 },
+  trendCard: { borderWidth: 1, borderRadius: 18, padding: 15, gap: 10 },
+  trendValue: { alignItems: 'flex-end', gap: 3 },
+  trendFoot: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
+  categoryCard: { borderWidth: 1, borderRadius: 18, padding: 15, gap: 14 },
+  categoryRow: { gap: 7 },
+  categoryHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  categoryTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  categoryFill: { height: 6, borderRadius: 3 },
   section: { gap: 12 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   sectionTitleBlock: { gap: 3, flex: 1 },
