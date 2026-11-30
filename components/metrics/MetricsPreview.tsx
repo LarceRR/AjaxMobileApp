@@ -8,46 +8,20 @@ import {
 import { useSQLiteContext } from 'expo-sqlite';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
-  Activity,
   ChevronRight,
-  Droplets,
-  Flame,
   Gauge,
   Plus,
-  Wallet,
-  Zap,
 } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
 import type { ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
 import { getMetricSummaries } from '../../features/metrics/metricsRepository';
 import { formatScaledValue, formatRelativeDate } from '../../features/metrics/metricsUtils';
 import type { MetricSummary } from '../../features/metrics/types';
+import { getMetricIcon, getMetricTint } from '../../features/metrics/metricAppearance';
 
 type MetricsPreviewProps = {
   theme: ThemeColors;
 };
-
-const ICONS: Record<string, LucideIcon> = {
-  droplets: Droplets,
-  zap: Zap,
-  flame: Flame,
-  wallet: Wallet,
-  thermometer: Gauge,
-  activity: Activity,
-  gauge: Gauge,
-};
-
-function getMetricIcon(icon: string) {
-  return ICONS[icon] ?? Gauge;
-}
-
-function getMetricTint(metric: MetricSummary, theme: ThemeColors) {
-  if (metric.color === 'info') return theme.info;
-  if (metric.color === 'success') return theme.success;
-  if (metric.color === 'warn') return theme.warn;
-  return theme.primary;
-}
 
 export function MetricsPreview({ theme }: MetricsPreviewProps) {
   const db = useSQLiteContext();
@@ -103,7 +77,7 @@ export function MetricsPreview({ theme }: MetricsPreviewProps) {
         ) : metrics.length > 0 ? (
           metrics.map((metric, index) => {
             const MetricIcon = getMetricIcon(metric.icon);
-            const tint = getMetricTint(metric, theme);
+            const tint = getMetricTint(metric.color, theme);
             return (
               <View key={metric.id}>
                 {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}
