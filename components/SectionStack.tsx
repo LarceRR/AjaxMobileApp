@@ -35,6 +35,7 @@ export function SectionStack({ title }: SectionStackProps) {
       screenOptions={{
         headerTintColor: theme.primary,
         headerTitleStyle: { color: theme.textPrimary },
+        contentStyle: { backgroundColor: theme.background },
         ...iosHeaderOptions,
         ...androidHeaderOptions,
       }}
