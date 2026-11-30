@@ -401,9 +401,10 @@ export async function createMetric(
         periodId,
         valueScaled: openingValue,
         occurredAt: now,
-        kind: 'opening',
-        direction: null,
-        note: 'Начальное значение',
+        kind: input.mode === 'event' ? 'regular' : 'opening',
+        direction: input.mode === 'event' ? 'expense' : null,
+        note: input.mode === 'event' ? 'Первая операция' : 'Начальное значение',
+        categoryId: input.mode === 'event' ? input.categoryId : null,
       });
     }
   });
@@ -455,8 +456,10 @@ export async function createMetricEntry(
   }>('SELECT mode, precision, updated_at FROM metrics WHERE id = ? AND archived_at IS NULL', input.metricId);
   if (!metric) throw new Error('Показатель не найден или находится в архиве.');
 
-  const period = await db.getFirstAsync<{ id: string }>(
-    `SELECT id FROM metric_periods
+  const period = await db.getFirstAsync<{ id: string; entry_count: number }>(
+    `SELECT id,
+       (SELECT COUNT(*) FROM metric_entries e WHERE e.period_id = metric_periods.id) AS entry_count
+     FROM metric_periods
      WHERE metric_id = ? AND status = 'active'
      ORDER BY started_at DESC LIMIT 1`,
     input.metricId,
@@ -474,9 +477,9 @@ export async function createMetricEntry(
       periodId: period.id,
       valueScaled,
       occurredAt: input.occurredAt ?? now,
-      kind: 'regular',
+      kind: metric.mode !== 'event' && period.entry_count === 0 ? 'opening' : 'regular',
       direction: metric.mode === 'event' ? input.direction ?? 'expense' : null,
-      note: input.note?.trim() || null,
+      note: input.note?.trim() || (metric.mode !== 'event' && period.entry_count === 0 ? 'Начальное значение периода' : null),
       categoryId: input.categoryId?.trim() || null,
     });
     await db.runAsync(
