@@ -191,44 +191,70 @@ export function CreateMetricScreen() {
           </FormField>
           <FormField label="Цвет" theme={theme}>
             <View style={styles.colorGrid}>
-              {colorOptions.map((option) => {
-                const selected = selectedColor === option.value;
-                return (
-                  <Pressable
-                    key={option.value}
-                    onPress={() => setSelectedColor(option.value)}
-                    accessibilityRole="button"
-                    accessibilityLabel={option.label}
-                    accessibilityState={{ selected }}
-                    style={[
-                      styles.colorChoice,
-                      {
-                        backgroundColor: theme.surface,
-                        borderColor: selected ? theme.primary : theme.border,
-                      },
-                    ]}
-                  >
-                    <View style={[styles.colorSwatch, { backgroundColor: option.color }]} />
-                  </Pressable>
-                );
-              })}
-              <Pressable
-                onPress={() => setColorPickerOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Выбрать произвольный цвет"
-                accessibilityState={{ selected: /^#[0-9a-f]{6}$/i.test(selectedColor) }}
-                style={[
-                  styles.colorChoice,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: /^#[0-9a-f]{6}$/i.test(selectedColor) ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                {/^#[0-9a-f]{6}$/i.test(selectedColor)
-                  ? <View style={[styles.colorSwatch, { backgroundColor: selectedColor }]} />
-                  : <Palette color={theme.textSecondary} size={21} />}
-              </Pressable>
+              <View style={styles.colorGridRow}>
+                {colorOptions.slice(0, 3).map((option) => {
+                  const selected = selectedColor === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => setSelectedColor(option.value)}
+                      accessibilityRole="button"
+                      accessibilityLabel={option.label}
+                      accessibilityState={{ selected }}
+                      style={[
+                        styles.colorChoice,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: selected ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.colorSwatch, { backgroundColor: option.color }]} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={styles.colorGridRow}>
+                {colorOptions.slice(3).map((option) => {
+                  const selected = selectedColor === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => setSelectedColor(option.value)}
+                      accessibilityRole="button"
+                      accessibilityLabel={option.label}
+                      accessibilityState={{ selected }}
+                      style={[
+                        styles.colorChoice,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: selected ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.colorSwatch, { backgroundColor: option.color }]} />
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  onPress={() => setColorPickerOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Выбрать произвольный цвет"
+                  accessibilityState={{ selected: /^#[0-9a-f]{6}$/i.test(selectedColor) }}
+                  style={[
+                    styles.colorChoice,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: /^#[0-9a-f]{6}$/i.test(selectedColor) ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  {/^#[0-9a-f]{6}$/i.test(selectedColor)
+                    ? <View style={[styles.colorSwatch, { backgroundColor: selectedColor }]} />
+                    : <Palette color={theme.textSecondary} size={21} />}
+                </Pressable>
+                <View style={styles.colorChoiceSpacer} />
+              </View>
             </View>
           </FormField>
 
@@ -443,8 +469,10 @@ const styles = StyleSheet.create({
   iconGrid: { flexDirection: 'row', gap: 8 },
   iconChoice: { flexBasis: 0, flexGrow: 1, aspectRatio: 1, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', minWidth: 0 },
   pickerAction: { borderStyle: 'dashed' },
-  colorGrid: { flexDirection: 'row', gap: 8 },
+  colorGrid: { flexDirection: 'column', gap: 8 },
+  colorGridRow: { flexDirection: 'row', gap: 8 },
   colorChoice: { flex: 1, minWidth: 0, aspectRatio: 1, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  colorChoiceSpacer: { flex: 1, aspectRatio: 1 },
   colorSwatch: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(127, 127, 127, 0.32)' },
   pickerScreen: { flex: 1, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 20 },
   pickerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
