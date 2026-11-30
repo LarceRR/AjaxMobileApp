@@ -22,7 +22,8 @@ const iconEntries = Object.entries(iconExports)
       typeof value === 'function' ||
       (typeof value === 'object' &&
         value !== null &&
-        '$typeof' in value);
+        'render' in value &&
+        typeof value.render === 'function');
     return (
       isComponent &&
       /^[A-Z]/.test(name) &&
