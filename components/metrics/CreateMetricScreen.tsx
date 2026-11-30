@@ -13,33 +13,19 @@ import {
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Stack, useRouter } from 'expo-router';
-import { Check, ChevronDown, Plus, Search, X } from 'lucide-react-native';
+import { Check, ChevronDown, Palette, Plus, Search, X } from 'lucide-react-native';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
 import { createMetric } from '../../features/metrics/metricsRepository';
 import { getMetricIcon, getMetricTint, METRIC_ICON_OPTIONS } from '../../features/metrics/metricAppearance';
 import type { MetricMode } from '../../features/metrics/types';
+import MetricColorPicker from './MetricColorPicker';
 
 const UNIT_PRESETS: Record<MetricMode, string[]> = {
   counter: ['м³', 'кВт·ч', 'л', 'Гкал', 'шт', 'кг'],
   event: ['₽', '$', '€', 'шт', 'раз', 'час'],
   measurement: ['°C', '%', 'кВт', 'В', 'А', 'л', 'кг', 'см', 'м', 'дБ'],
 };
-
-const CUSTOM_COLORS = [
-  '#FF453A',
-  '#FF9F0A',
-  '#FFD60A',
-  '#32D74B',
-  '#64D2FF',
-  '#0A84FF',
-  '#5E5CE6',
-  '#BF5AF2',
-  '#FF375F',
-  '#A2845E',
-  '#8E8E93',
-  '#FFFFFF',
-];
 
 function defaultUnit(mode: MetricMode) {
   if (mode === 'counter') return 'м³';
@@ -58,18 +44,6 @@ function defaultColor(mode: MetricMode) {
   if (mode === 'event') return 'success';
   return 'warn';
 }
-
-function makePickerColors() {
-  const result = ['#000000', '#333333', '#666666', '#999999', '#CCCCCC', '#FFFFFF'];
-  for (let h = 0; h < 360; h += 15) for (const l of [42, 55, 68]) {
-    const sat = 0.82, chroma = (1 - Math.abs(2 * l / 100 - 1)) * sat;
-    const x = chroma * (1 - Math.abs((h / 60) % 2 - 1)), m = l / 100 - chroma / 2;
-    const rgb = h < 60 ? [chroma,x,0] : h < 120 ? [x,chroma,0] : h < 180 ? [0,chroma,x] : h < 240 ? [0,x,chroma] : h < 300 ? [x,0,chroma] : [chroma,0,x];
-    result.push('#' + rgb.map(v => Math.round((v+m)*255).toString(16).padStart(2,'0')).join('').toUpperCase());
-  }
-  return result;
-}
-const PICKER_COLORS = makePickerColors();
 
 export function CreateMetricScreen() {
   const db = useSQLiteContext();
@@ -138,8 +112,6 @@ export function CreateMetricScreen() {
   const SelectedIcon = getMetricIcon(selectedIcon);
   const quickIconOptions = ['droplets', 'zap', 'flame', 'wallet'].map((value) => METRIC_ICON_OPTIONS.find((item) => item.value === value)).filter((item): item is (typeof METRIC_ICON_OPTIONS)[number] => Boolean(item));
   const visibleIcons = METRIC_ICON_OPTIONS.filter((item) => item.value.includes(iconSearch.trim().toLowerCase()) || item.label.toLowerCase().includes(iconSearch.trim().toLowerCase()));
-  const visibleColorOptions = [...colorOptions, ...CUSTOM_COLORS.slice(0, 3).map((color) => ({ value: color, color, label: color }))];
-
   return (
     <>
       <Stack.Screen
@@ -219,11 +191,44 @@ export function CreateMetricScreen() {
           </FormField>
           <FormField label="Цвет" theme={theme}>
             <View style={styles.colorGrid}>
-              {visibleColorOptions.map((option) => {
+              {colorOptions.map((option) => {
                 const selected = selectedColor === option.value;
-                return <Pressable key={option.value} onPress={() => setSelectedColor(option.value)} accessibilityRole="button" accessibilityLabel={option.label} style={[styles.colorChoice, { borderColor: selected ? theme.textPrimary : theme.border, backgroundColor: option.color }]}>{selected ? <Check color={option.color.toLowerCase() === '#ffffff' ? '#000000' : '#FFFFFF'} size={18} /> : null}</Pressable>;
+                return (
+                  <Pressable
+                    key={option.value}
+                    onPress={() => setSelectedColor(option.value)}
+                    accessibilityRole="button"
+                    accessibilityLabel={option.label}
+                    accessibilityState={{ selected }}
+                    style={[
+                      styles.colorChoice,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: selected ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.colorSwatch, { backgroundColor: option.color }]} />
+                  </Pressable>
+                );
               })}
-              <Pressable onPress={() => setColorPickerOpen(true)} accessibilityRole="button" accessibilityLabel="Открыть палитру цветов" style={[styles.colorChoice, styles.pickerAction, { backgroundColor: theme.surface, borderColor: theme.border }]}><Plus color={theme.textSecondary} size={21} /></Pressable>
+              <Pressable
+                onPress={() => setColorPickerOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Выбрать произвольный цвет"
+                accessibilityState={{ selected: /^#[0-9a-f]{6}$/i.test(selectedColor) }}
+                style={[
+                  styles.colorChoice,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: /^#[0-9a-f]{6}$/i.test(selectedColor) ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                {/^#[0-9a-f]{6}$/i.test(selectedColor)
+                  ? <View style={[styles.colorSwatch, { backgroundColor: selectedColor }]} />
+                  : <Palette color={theme.textSecondary} size={21} />}
+              </Pressable>
             </View>
           </FormField>
 
@@ -378,9 +383,17 @@ export function CreateMetricScreen() {
       </Modal>
       <Modal visible={colorPickerOpen} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'overFullScreen'} onRequestClose={() => setColorPickerOpen(false)}>
         <View style={[styles.pickerScreen, { backgroundColor: theme.background }]}>
-          <View style={styles.pickerHeader}><AppText variant="sectionTitle" color={theme.textPrimary}>Выбор цвета</AppText><Pressable onPress={() => setColorPickerOpen(false)} hitSlop={10}><X color={theme.textSecondary} size={20} /></Pressable></View>
-          <AppText variant="caption" color={theme.textSecondary}>Выбери оттенок из палитры</AppText>
-          <FlatList data={PICKER_COLORS} keyExtractor={(item) => item} numColumns={6} contentContainerStyle={styles.paletteGrid} columnWrapperStyle={styles.pickerGridRow} renderItem={({ item }) => <Pressable onPress={() => { setSelectedColor(item); setColorPickerOpen(false); }} style={[styles.paletteColor, { backgroundColor: item, borderColor: selectedColor === item ? theme.textPrimary : theme.border }]}>{selectedColor === item ? <Check color={item === '#FFFFFF' ? '#000000' : '#FFFFFF'} size={18} /> : null}</Pressable>} />
+          <View style={styles.pickerHeader}>
+            <AppText variant="sectionTitle" color={theme.textPrimary}>Выбор цвета</AppText>
+            <Pressable onPress={() => setColorPickerOpen(false)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Закрыть выбор цвета">
+              <X color={theme.textSecondary} size={20} />
+            </Pressable>
+          </View>
+          <MetricColorPicker
+            value={getMetricTint(selectedColor, theme)}
+            onChange={setSelectedColor}
+            theme={theme}
+          />
         </View>
       </Modal>
     </>
@@ -430,8 +443,9 @@ const styles = StyleSheet.create({
   iconGrid: { flexDirection: 'row', gap: 8 },
   iconChoice: { flexBasis: 0, flexGrow: 1, aspectRatio: 1, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', minWidth: 0 },
   pickerAction: { borderStyle: 'dashed' },
-  colorGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  colorChoice: { flexBasis: '22%', flexGrow: 1, aspectRatio: 1, minWidth: 0, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  colorGrid: { flexDirection: 'row', gap: 8 },
+  colorChoice: { flex: 1, minWidth: 0, aspectRatio: 1, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  colorSwatch: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(127, 127, 127, 0.32)' },
   pickerScreen: { flex: 1, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 20 },
   pickerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
   searchBox: { minHeight: 46, borderWidth: 1, borderRadius: 13, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 14 },
@@ -439,8 +453,6 @@ const styles = StyleSheet.create({
   pickerGrid: { gap: 9, paddingBottom: 28 },
   pickerGridRow: { gap: 9 },
   modalIconChoice: { flexBasis: 0, minWidth: 0 },
-  paletteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 16 },
-  paletteColor: { width: '14%', aspectRatio: 1, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, fontSize: 15 },
   unitDropdown: {
     minHeight: 46,
