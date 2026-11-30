@@ -1,5 +1,6 @@
 import * as LucideIcons from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import type { ThemeColors } from '../../theme/colors';
 
 export type MetricIconOption = {
   value: string;
