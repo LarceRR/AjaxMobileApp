@@ -12,10 +12,9 @@ import {
   useColorScheme,
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Activity,
-  ArrowLeft,
   CalendarDays,
   Check,
   Clock3,
@@ -144,22 +143,42 @@ export function MetricDetailsScreen() {
 
 
   if (loading) {
-    return (
-      <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.centerState, { backgroundColor: theme.background }]}>
+    const loadingContent = (
+      <View style={[styles.centerState, { backgroundColor: theme.background }]}>
         <ActivityIndicator color={theme.primary} />
         <AppText variant="caption" color={theme.textMuted}>Загружаем историю…</AppText>
-      </SafeAreaView>
+      </View>
+    );
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Показатель', headerLargeTitleEnabled: false }} />
+        {Platform.OS === 'ios' ? loadingContent : (
+          <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
+            {loadingContent}
+          </SafeAreaView>
+        )}
+      </>
     );
   }
 
   if (error || !details || !metric) {
-    return (
-      <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.centerState, { backgroundColor: theme.background }]}>
+    const errorContent = (
+      <View style={[styles.centerState, { backgroundColor: theme.background }]}>
         <AppText variant="bodySmall" color={theme.error}>{error ?? 'Показатель не найден.'}</AppText>
         <Pressable onPress={() => router.replace('/metrics')} style={[styles.secondaryButton, { backgroundColor: theme.surface }]}>
           <AppText variant="label" color={theme.textPrimary}>К показателям</AppText>
         </Pressable>
-      </SafeAreaView>
+      </View>
+    );
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Показатель', headerLargeTitleEnabled: false }} />
+        {Platform.OS === 'ios' ? errorContent : (
+          <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
+            {errorContent}
+          </SafeAreaView>
+        )}
+      </>
     );
   }
 
@@ -167,19 +186,13 @@ export function MetricDetailsScreen() {
   const tint = getTint(metric.color, theme);
   const isEvent = metric.mode === 'event';
 
-  return (
-    <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.screen, { backgroundColor: theme.background }]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Pressable onPress={() => router.back()} style={[styles.backButton, { backgroundColor: theme.surface }]}>
-            <ArrowLeft color={theme.textPrimary} size={19} />
-          </Pressable>
-          <View style={styles.headerMain}>
-            <AppText variant="caption" color={theme.textMuted}>{getModeLabel(metric.mode).toLocaleUpperCase('ru-RU')}</AppText>
-            <AppText variant="screenTitle" color={theme.textPrimary} numberOfLines={1}>{metric.name}</AppText>
-          </View>
-        </View>
-
+  const scrollContent = (
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentInsetAdjustmentBehavior={Platform.OS === 'ios' ? 'automatic' : 'never'}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={[styles.heroCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <View style={styles.heroTop}>
             <View style={[styles.largeIcon, { backgroundColor: theme.surfaceAccent }]}>
@@ -257,8 +270,8 @@ export function MetricDetailsScreen() {
             onPress={() => setEntryOpen(true)}
             style={[styles.actionButton, { backgroundColor: theme.primary }]}
           >
-            <Plus color={theme.background} size={18} />
-            <AppText variant="label" color={theme.background}>
+            <Plus color={theme.textOnAccent} size={18} />
+            <AppText variant="label" color={theme.textOnAccent}>
               {isEvent ? 'Добавить запись' : metric.mode === 'counter' ? 'Внести показание' : 'Добавить замер'}
             </AppText>
           </Pressable>
@@ -437,6 +450,18 @@ export function MetricDetailsScreen() {
           )}
         </View>
       </ScrollView>
+    );
+
+  const screenContent = Platform.OS === 'ios' ? scrollContent : (
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.screen, { backgroundColor: theme.background }]}>
+      {scrollContent}
+    </SafeAreaView>
+  );
+
+  return (
+    <>
+      <Stack.Screen options={{ title: metric.name, headerLargeTitleEnabled: false }} />
+      {screenContent}
 
       <EntryModal
         key={entryOpen ? 'open' : 'closed'}
@@ -464,7 +489,7 @@ export function MetricDetailsScreen() {
           await refresh();
         }}
       />
-    </SafeAreaView>
+    </>
   );
 }
 
@@ -595,8 +620,8 @@ function EntryModal({
             />
             {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
             <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
-              {saving ? <ActivityIndicator color={theme.background} /> : <Check color={theme.background} size={18} />}
-              <AppText variant="button" color={theme.background}>Сохранить запись</AppText>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Check color={theme.textOnAccent} size={18} />}
+              <AppText variant="button" color={theme.textOnAccent}>Сохранить запись</AppText>
             </Pressable>
           </ScrollView>
         </View>
@@ -752,8 +777,8 @@ function NewPeriodModal({
             </View>
             {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
             <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
-              {saving ? <ActivityIndicator color={theme.background} /> : <RefreshCw color={theme.background} size={17} />}
-              <AppText variant="button" color={theme.background}>Начать новый период</AppText>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <RefreshCw color={theme.textOnAccent} size={17} />}
+              <AppText variant="button" color={theme.textOnAccent}>Начать новый период</AppText>
             </Pressable>
           </ScrollView>
         </View>
@@ -764,11 +789,8 @@ function NewPeriodModal({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 20 },
+  content: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 24, gap: 20 },
   centerState: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 28, gap: 14 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 4 },
-  backButton: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  headerMain: { flex: 1, minWidth: 0, gap: 2 },
   heroCard: { borderWidth: 1, borderRadius: 22, padding: 18, gap: 7 },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   largeIcon: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
