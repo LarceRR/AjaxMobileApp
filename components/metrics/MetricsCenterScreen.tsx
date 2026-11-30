@@ -403,6 +403,8 @@ function CreateMetricModal({
   const [location, setLocation] = useState('');
   const [serial, setSerial] = useState('');
   const [precision, setPrecision] = useState(3);
+  const [selectedIcon, setSelectedIcon] = useState('droplets');
+  const [selectedColor, setSelectedColor] = useState('info');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -411,7 +413,21 @@ function CreateMetricModal({
     setUnit(defaultUnit(next));
     setCategory(next === 'event' ? 'Финансы' : next === 'counter' ? 'Коммунальные услуги' : 'Дом');
     setPrecision(next === 'counter' ? 3 : next === 'event' ? 2 : 1);
+    setSelectedIcon(defaultIcon(next));
+    setSelectedColor(defaultColor(next));
   };
+
+  const iconOptions = mode === 'counter'
+    ? ['droplets', 'zap', 'flame', 'gauge']
+    : mode === 'event'
+      ? ['wallet', 'activity']
+      : ['activity', 'gauge'];
+  const colorOptions = [
+    { value: 'info', color: theme.info, label: 'Информация' },
+    { value: 'success', color: theme.success, label: 'Успех' },
+    { value: 'warn', color: theme.warn, label: 'Акцент' },
+    { value: 'primary', color: theme.primary, label: 'Основной' },
+  ];
 
   const submit = async () => {
     setSaving(true);
@@ -423,8 +439,8 @@ function CreateMetricModal({
         categoryId: category.trim() || 'Другое',
         unit,
         precision,
-        icon: defaultIcon(mode),
-        color: defaultColor(mode),
+        icon: selectedIcon,
+        color: selectedColor,
         initialValue,
         locationLabel: location,
         meterSerialNumber: serial,
@@ -492,6 +508,53 @@ function CreateMetricModal({
               })}
             </View>
 
+            <FormField label="Иконка" theme={theme}>
+              <View style={styles.optionRow}>
+                {iconOptions.map((iconName) => {
+                  const Icon = ICONS[iconName] ?? Gauge;
+                  const selected = selectedIcon === iconName;
+                  return (
+                    <Pressable
+                      key={iconName}
+                      onPress={() => setSelectedIcon(iconName)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={[
+                        styles.iconChoice,
+                        {
+                          backgroundColor: selected ? theme.surfaceAccent : theme.surface,
+                          borderColor: selected ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Icon color={selected ? theme.primary : theme.iconMuted} size={20} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </FormField>
+            <FormField label="Цвет" theme={theme}>
+              <View style={styles.optionRow}>
+                {colorOptions.map((option) => (
+                  <Pressable
+                    key={option.value}
+                    onPress={() => setSelectedColor(option.value)}
+                    accessibilityRole="button"
+                    accessibilityLabel={option.label}
+                    accessibilityState={{ selected: selectedColor === option.value }}
+                    style={[
+                      styles.colorChoice,
+                      {
+                        borderColor: selectedColor === option.value ? theme.textPrimary : 'transparent',
+                        backgroundColor: theme.surface,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.colorSwatch, { backgroundColor: option.color }]} />
+                  </Pressable>
+                ))}
+              </View>
+            </FormField>
             <FormField label="Название" theme={theme}>
               <TextInput
                 value={name}
@@ -882,6 +945,10 @@ const styles = StyleSheet.create({
   modeGrid: { flexDirection: 'row', gap: 8 },
   modeOption: { flex: 1, minHeight: 76, borderRadius: 14, borderWidth: 1, padding: 10, alignItems: 'center', justifyContent: 'center', gap: 6 },
   field: { gap: 7 },
+  optionRow: { flexDirection: 'row', gap: 9 },
+  iconChoice: { flex: 1, height: 45, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  colorChoice: { width: 43, height: 39, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  colorSwatch: { width: 19, height: 19, borderRadius: 7 },
   input: { minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, fontSize: 15 },
   twoFields: { flexDirection: 'row', gap: 10 },
   flexField: { flex: 1, minWidth: 0 },
