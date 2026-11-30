@@ -152,7 +152,7 @@ export function MetricDetailsScreen() {
 
   if (error || !details || !metric) {
     return (
-      <View style={[styles.centerState, { backgroundColor: theme.background }]}>
+      <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.centerState, { backgroundColor: theme.background }]}>
         <AppText variant="bodySmall" color={theme.error}>{error ?? 'Показатель не найден.'}</AppText>
         <Pressable onPress={() => router.replace('/metrics')} style={[styles.secondaryButton, { backgroundColor: theme.surface }]}>
           <AppText variant="label" color={theme.textPrimary}>К показателям</AppText>
