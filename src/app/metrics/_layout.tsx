@@ -46,10 +46,26 @@ export default function MetricsLayout() {
         }}
       />
       <Stack.Screen
+        name="create"
+        options={{
+          title: 'Новый показатель',
+          presentation: 'formSheet',
+          sheetAllowedDetents: [0.68, 1],
+          sheetInitialDetentIndex: 0,
+          sheetGrabberVisible: Platform.OS === 'ios',
+          sheetExpandsWhenScrolledToEdge: true,
+          headerLargeTitleEnabled: Platform.OS === 'ios',
+          headerLargeTitleStyle: { color: theme.textPrimary },
+          contentStyle: { backgroundColor: theme.background },
+        }}
+      />
+      <Stack.Screen
         name="[metricId]"
         options={{
           title: 'Показатель',
           headerLargeTitleEnabled: false,
+          headerBackButtonDisplayMode: 'minimal',
+          headerBackTitle: '',
         }}
       />
     </Stack>
