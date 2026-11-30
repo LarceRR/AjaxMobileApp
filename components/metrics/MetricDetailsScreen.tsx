@@ -110,6 +110,7 @@ export function MetricDetailsScreen() {
   );
 
   const metric = details?.metric;
+  const activePeriod = details?.periods.find((period) => period.status === 'active') ?? null;
   const currentEntries = useMemo(
     () => details?.entries.filter((entry) => entry.periodId === metric?.activePeriodId) ?? [],
     [details?.entries, metric?.activePeriodId],
@@ -299,11 +300,11 @@ export function MetricDetailsScreen() {
               </View>
             </View>
             <DetailLine icon={CalendarDays} label="Начало" value={formatDate(metric.activePeriodStartedAt)} theme={theme} />
-            {details.periods[0]?.locationLabel ? (
-              <DetailLine icon={MapPin} label="Объект" value={details.periods[0].locationLabel ?? ''} theme={theme} />
+            {activePeriod?.locationLabel ? (
+              <DetailLine icon={MapPin} label="Объект" value={activePeriod.locationLabel ?? ''} theme={theme} />
             ) : null}
-            {details.periods[0]?.meterSerialNumber ? (
-              <DetailLine icon={Gauge} label="Счётчик" value={details.periods[0].meterSerialNumber ?? ''} theme={theme} />
+            {activePeriod?.meterSerialNumber ? (
+              <DetailLine icon={Gauge} label="Счётчик" value={activePeriod.meterSerialNumber ?? ''} theme={theme} />
             ) : null}
             <DetailLine icon={Clock3} label="Периодов всего" value={String(metric.periodCount)} theme={theme} />
           </View>
@@ -385,7 +386,7 @@ export function MetricDetailsScreen() {
                       </AppText>
                       <AppText variant="caption" color={theme.textMuted}>
                         {formatDate(entry.occurredAt, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                        {entry.note ? ` · ${entry.note}` : ''}
+                        {entry.categoryId ? ` · ${entry.categoryId}` : ''}{entry.note ? ` · ${entry.note}` : ''}
                       </AppText>
                       <AppText variant="micro" color={theme.textMuted}>{details.periods.find((period) => period.id === entry.periodId)?.title ?? 'Период'}</AppText>
                     </View>
@@ -406,8 +407,8 @@ export function MetricDetailsScreen() {
         mode={metric.mode}
         unit={metric.unit}
         onClose={() => setEntryOpen(false)}
-        onSave={async (value, note, direction) => {
-          await createMetricEntry(db, { metricId: metric.id, value, note, direction });
+        onSave={async (value, note, direction, categoryId) => {
+          await createMetricEntry(db, { metricId: metric.id, value, note, direction, categoryId });
           setEntryOpen(false);
           await refresh();
         }}
@@ -415,7 +416,7 @@ export function MetricDetailsScreen() {
       <NewPeriodModal
         visible={periodOpen}
         theme={theme}
-        currentLocation={details.periods[0]?.locationLabel ?? ''}
+        currentLocation={activePeriod?.locationLabel ?? ''}
         showMeterFields={metric.mode === 'counter'}
         onClose={() => setPeriodOpen(false)}
         onSave={async (input) => {
@@ -461,11 +462,12 @@ function EntryModal({
   mode: 'counter' | 'event' | 'measurement';
   unit: string;
   onClose: () => void;
-  onSave: (value: string, note: string, direction: MetricDirection) => Promise<void>;
+  onSave: (value: string, note: string, direction: MetricDirection, categoryId: string) => Promise<void>;
 }) {
   const [value, setValue] = useState('');
   const [note, setNote] = useState('');
   const [direction, setDirection] = useState<MetricDirection>('expense');
+  const [categoryId, setCategoryId] = useState('Продукты');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -477,9 +479,10 @@ function EntryModal({
     setSaving(true);
     setError(null);
     try {
-      await onSave(value, note, direction);
+      await onSave(value, note, direction, categoryId);
       setValue('');
       setNote('');
+      setCategoryId('Продукты');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось сохранить запись.');
     } finally {
@@ -521,6 +524,18 @@ function EntryModal({
                   );
                 })}
               </View>
+            ) : null}
+            {mode === 'event' ? (
+              <>
+                <AppText variant="label" color={theme.textSecondary}>Категория</AppText>
+                <TextInput
+                  value={categoryId}
+                  onChangeText={setCategoryId}
+                  placeholder="Продукты, транспорт, жильё…"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+                />
+              </>
             ) : null}
             <AppText variant="label" color={theme.textSecondary}>Значение · {unit}</AppText>
             <TextInput
