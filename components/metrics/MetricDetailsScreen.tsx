@@ -162,10 +162,10 @@ export function MetricDetailsScreen() {
 
   if (loading) {
     return (
-      <View style={[styles.centerState, { backgroundColor: theme.background }]}>
+      <SafeAreaView edges={["top", "left", "right", "bottom"]} style={[styles.centerState, { backgroundColor: theme.background }]}>
         <ActivityIndicator color={theme.primary} />
         <AppText variant="caption" color={theme.textMuted}>Загружаем историю…</AppText>
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -176,7 +176,7 @@ export function MetricDetailsScreen() {
         <Pressable onPress={() => router.replace('/metrics')} style={[styles.secondaryButton, { backgroundColor: theme.surface }]}>
           <AppText variant="label" color={theme.textPrimary}>К показателям</AppText>
         </Pressable>
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -273,8 +273,8 @@ export function MetricDetailsScreen() {
             onPress={() => setEntryOpen(true)}
             style={[styles.actionButton, { backgroundColor: theme.primary }]}
           >
-            <Plus color={theme.textOnAccent} size={18} />
-            <AppText variant="label" color={theme.textOnAccent}>
+            <Plus color={theme.background} size={18} />
+            <AppText variant="label" color={theme.background}>
               {isEvent ? 'Добавить запись' : metric.mode === 'counter' ? 'Внести показание' : 'Добавить замер'}
             </AppText>
           </Pressable>
@@ -556,8 +556,8 @@ function EntryModal({
             />
             {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
             <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
-              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Check color={theme.textOnAccent} size={18} />}
-              <AppText variant="button" color={theme.textOnAccent}>Сохранить запись</AppText>
+              {saving ? <ActivityIndicator color={theme.background} /> : <Check color={theme.background} size={18} />}
+              <AppText variant="button" color={theme.background}>Сохранить запись</AppText>
             </Pressable>
           </ScrollView>
         </View>
@@ -709,8 +709,8 @@ function NewPeriodModal({
             </View>
             {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
             <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
-              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <RefreshCw color={theme.textOnAccent} size={17} />}
-              <AppText variant="button" color={theme.textOnAccent}>Начать новый период</AppText>
+              {saving ? <ActivityIndicator color={theme.background} /> : <RefreshCw color={theme.background} size={17} />}
+              <AppText variant="button" color={theme.background}>Начать новый период</AppText>
             </Pressable>
           </ScrollView>
         </View>
