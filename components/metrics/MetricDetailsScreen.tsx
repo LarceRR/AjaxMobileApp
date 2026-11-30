@@ -1,0 +1,764 @@
+import { useCallback, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+  useColorScheme,
+} from 'react-native';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  Activity,
+  ArrowLeft,
+  Archive,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Clock3,
+  Droplets,
+  Flame,
+  Gauge,
+  Home,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Wallet,
+  X,
+  Zap,
+} from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
+import { themes, type ThemeColors } from '../../theme/colors';
+import { AppText } from '../Typography';
+import {
+  archiveMetric,
+  createMetricEntry,
+  getMetricDetails,
+  startNewMetricPeriod,
+} from '../../features/metrics/metricsRepository';
+import {
+  formatDate,
+  formatScaledValue,
+  getLatestCounterDelta,
+  getModeLabel,
+  getReasonLabel,
+} from '../../features/metrics/metricsUtils';
+import type {
+  MetricDetails,
+  MetricDirection,
+  MetricReason,
+} from '../../features/metrics/types';
+
+const ICONS: Record<string, LucideIcon> = {
+  droplets: Droplets,
+  zap: Zap,
+  flame: Flame,
+  wallet: Wallet,
+  activity: Activity,
+  gauge: Gauge,
+};
+
+function getTint(color: string, theme: ThemeColors) {
+  if (color === 'info') return theme.info;
+  if (color === 'success') return theme.success;
+  if (color === 'warn') return theme.warn;
+  return theme.primary;
+}
+
+function formatDelta(value: number, precision: number, unit: string) {
+  const formatted = (value / 10 ** precision).toLocaleString('ru-RU', {
+    minimumFractionDigits: precision,
+    maximumFractionDigits: precision,
+  });
+  return unit === '₽' ? `${formatted} ₽` : `${formatted} ${unit}`;
+}
+
+export function MetricDetailsScreen() {
+  const db = useSQLiteContext();
+  const router = useRouter();
+  const { metricId } = useLocalSearchParams<{ metricId: string }>();
+  const colorScheme = useColorScheme();
+  const theme = colorScheme === 'dark' ? themes.dark : themes.light;
+  const [details, setDetails] = useState<MetricDetails | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [entryOpen, setEntryOpen] = useState(false);
+  const [periodOpen, setPeriodOpen] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!metricId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setDetails(await getMetricDetails(db, String(metricId)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось загрузить показатель.');
+    } finally {
+      setLoading(false);
+    }
+  }, [db, metricId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
+
+  const metric = details?.metric;
+  const currentEntries = useMemo(
+    () => details?.entries.filter((entry) => entry.periodId === metric?.activePeriodId) ?? [],
+    [details?.entries, metric?.activePeriodId],
+  );
+  const currentValue = currentEntries[0]?.valueScaled ?? null;
+  const counterDelta = metric?.mode === 'counter'
+    ? getLatestCounterDelta(currentEntries)
+    : null;
+
+  const eventTotals = useMemo(() => {
+    if (!metric || metric.mode !== 'event') return null;
+    const now = new Date();
+    const monthEntries = currentEntries.filter((entry) => {
+      const date = new Date(entry.occurredAt);
+      return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+    });
+    const expenses = monthEntries
+      .filter((entry) => entry.direction !== 'income')
+      .reduce((sum, entry) => sum + entry.valueScaled, 0);
+    const income = monthEntries
+      .filter((entry) => entry.direction === 'income')
+      .reduce((sum, entry) => sum + entry.valueScaled, 0);
+    return { expenses, income, balance: income - expenses, count: monthEntries.length };
+  }, [currentEntries, metric]);
+
+  const measurementAverage = useMemo(() => {
+    if (!metric || metric.mode !== 'measurement' || currentEntries.length === 0) return null;
+    const sum = currentEntries.reduce((total, entry) => total + entry.valueScaled, 0);
+    return Math.round(sum / currentEntries.length);
+  }, [currentEntries, metric]);
+
+  const confirmArchive = () => {
+    Alert.alert(
+      'Переместить в архив?',
+      'Показатель исчезнет из активного списка, но его периоды и записи останутся сохранены.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'В архив',
+          style: 'destructive',
+          onPress: () => {
+            if (!metric) return;
+            void archiveMetric(db, metric.id).then(() => router.replace('/metrics'));
+          },
+        },
+      ],
+    );
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.centerState, { backgroundColor: theme.background }]}>
+        <ActivityIndicator color={theme.primary} />
+        <AppText variant="caption" color={theme.textMuted}>Загружаем историю…</AppText>
+      </View>
+    );
+  }
+
+  if (error || !details || !metric) {
+    return (
+      <View style={[styles.centerState, { backgroundColor: theme.background }]}>
+        <AppText variant="bodySmall" color={theme.error}>{error ?? 'Показатель не найден.'}</AppText>
+        <Pressable onPress={() => router.replace('/metrics')} style={[styles.secondaryButton, { backgroundColor: theme.surface }]}>
+          <AppText variant="label" color={theme.textPrimary}>К показателям</AppText>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const MetricIcon = ICONS[metric.icon] ?? Gauge;
+  const tint = getTint(metric.color, theme);
+  const isEvent = metric.mode === 'event';
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()} style={[styles.backButton, { backgroundColor: theme.surface }]}>
+            <ArrowLeft color={theme.textPrimary} size={19} />
+          </Pressable>
+          <View style={styles.headerMain}>
+            <AppText variant="caption" color={theme.textMuted}>{getModeLabel(metric.mode).toLocaleUpperCase('ru-RU')}</AppText>
+            <AppText variant="screenTitle" color={theme.textPrimary} numberOfLines={1}>{metric.name}</AppText>
+          </View>
+          <Pressable onPress={confirmArchive} hitSlop={8} style={[styles.backButton, { backgroundColor: theme.surface }]}>
+            <Archive color={theme.textSecondary} size={18} />
+          </Pressable>
+        </View>
+
+        <View style={[styles.heroCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.heroTop}>
+            <View style={[styles.largeIcon, { backgroundColor: theme.surfaceAccent }]}>
+              <MetricIcon color={tint} size={25} strokeWidth={2} />
+            </View>
+            <View style={styles.heroMeta}>
+              <AppText variant="caption" color={theme.textMuted}>ТЕКУЩЕЕ ЗНАЧЕНИЕ</AppText>
+              <AppText variant="caption" color={theme.textSecondary}>
+                {metric.activePeriodTitle ?? 'Нет активного периода'}
+              </AppText>
+            </View>
+            {metric.activePeriodId ? (
+              <View style={[styles.activeDot, { backgroundColor: theme.success }]} />
+            ) : null}
+          </View>
+          <AppText variant="metricLarge" color={theme.textPrimary} numeric style={styles.heroValue}>
+            {formatScaledValue(currentValue, metric)}
+          </AppText>
+          <AppText variant="caption" color={theme.textMuted}>
+            {metric.activePeriodStartedAt
+              ? `Учёт с ${formatDate(metric.activePeriodStartedAt)}`
+              : 'Создай новый период, чтобы продолжить учёт'}
+          </AppText>
+
+          <View style={[styles.heroDivider, { backgroundColor: theme.border }]} />
+
+          {metric.mode === 'counter' ? (
+            <View style={styles.statRow}>
+              <View style={styles.statBlock}>
+                <AppText variant="caption" color={theme.textMuted}>Расход с прошлого замера</AppText>
+                <AppText variant="cardTitle" color={counterDelta === null ? theme.textSecondary : counterDelta < 0 ? theme.error : tint} numeric>
+                  {counterDelta === null ? '—' : formatDelta(counterDelta, metric.precision, metric.unit)}
+                </AppText>
+              </View>
+              <View style={styles.statBlock}>
+                <AppText variant="caption" color={theme.textMuted}>Записей в периоде</AppText>
+                <AppText variant="cardTitle" color={theme.textPrimary} numeric>{currentEntries.length}</AppText>
+              </View>
+            </View>
+          ) : metric.mode === 'event' ? (
+            <View style={styles.statRow}>
+              <View style={styles.statBlock}>
+                <AppText variant="caption" color={theme.textMuted}>Расходы за месяц</AppText>
+                <AppText variant="cardTitle" color={theme.textPrimary} numeric>
+                  {formatDelta(eventTotals?.expenses ?? 0, metric.precision, metric.unit)}
+                </AppText>
+              </View>
+              <View style={styles.statBlock}>
+                <AppText variant="caption" color={theme.textMuted}>Операций за месяц</AppText>
+                <AppText variant="cardTitle" color={theme.textPrimary} numeric>{eventTotals?.count ?? 0}</AppText>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.statRow}>
+              <View style={styles.statBlock}>
+                <AppText variant="caption" color={theme.textMuted}>Среднее за период</AppText>
+                <AppText variant="cardTitle" color={theme.textPrimary} numeric>
+                  {measurementAverage === null ? '—' : formatScaledValue(measurementAverage, metric)}
+                </AppText>
+              </View>
+              <View style={styles.statBlock}>
+                <AppText variant="caption" color={theme.textMuted}>Замеров в периоде</AppText>
+                <AppText variant="cardTitle" color={theme.textPrimary} numeric>{currentEntries.length}</AppText>
+              </View>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.actionsRow}>
+          <Pressable
+            onPress={() => setEntryOpen(true)}
+            style={[styles.actionButton, { backgroundColor: theme.primary }]}
+          >
+            <Plus color={theme.textOnAccent} size={18} />
+            <AppText variant="label" color={theme.textOnAccent}>
+              {isEvent ? 'Добавить запись' : metric.mode === 'counter' ? 'Внести показание' : 'Добавить замер'}
+            </AppText>
+          </Pressable>
+          <Pressable
+            onPress={() => setPeriodOpen(true)}
+            style={[styles.actionButton, styles.secondaryAction, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <RefreshCw color={theme.textPrimary} size={17} />
+            <AppText variant="label" color={theme.textPrimary}>Новый период</AppText>
+          </Pressable>
+        </View>
+
+        {metric.activePeriodId ? (
+          <View style={[styles.periodCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleBlock}>
+                <AppText variant="sectionTitle" color={theme.textPrimary}>Текущий период</AppText>
+                <AppText variant="caption" color={theme.textMuted}>Контекст, в котором ведётся учёт</AppText>
+              </View>
+              <View style={[styles.statusBadge, { backgroundColor: theme.success + '20' }]}>
+                <View style={[styles.statusDot, { backgroundColor: theme.success }]} />
+                <AppText variant="micro" color={theme.success}>АКТИВЕН</AppText>
+              </View>
+            </View>
+            <DetailLine icon={CalendarDays} label="Начало" value={formatDate(metric.activePeriodStartedAt)} theme={theme} />
+            {details.periods[0]?.locationLabel ? (
+              <DetailLine icon={MapPin} label="Объект" value={details.periods[0].locationLabel ?? ''} theme={theme} />
+            ) : null}
+            {details.periods[0]?.meterSerialNumber ? (
+              <DetailLine icon={Gauge} label="Счётчик" value={details.periods[0].meterSerialNumber ?? ''} theme={theme} />
+            ) : null}
+            <DetailLine icon={Clock3} label="Периодов всего" value={String(metric.periodCount)} theme={theme} />
+          </View>
+        ) : null}
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleBlock}>
+              <AppText variant="sectionTitle" color={theme.textPrimary}>История периодов</AppText>
+              <AppText variant="caption" color={theme.textMuted}>Смена адреса и приборов учёта</AppText>
+            </View>
+            <AppText variant="caption" color={theme.textMuted}>{details.periods.length}</AppText>
+          </View>
+          {details.periods.length === 0 ? (
+            <AppText variant="caption" color={theme.textMuted}>Периоды ещё не созданы.</AppText>
+          ) : details.periods.map((period, index) => {
+            const openingEntry = details.entries.find((entry) => entry.periodId === period.id && entry.kind === 'opening');
+            const closingEntry = details.entries.find((entry) => entry.periodId === period.id && entry.kind === 'closing');
+            return (
+              <View key={period.id} style={[styles.historyPeriod, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <View style={styles.periodHeading}>
+                  <View style={styles.periodHeadingText}>
+                    <AppText variant="label" color={theme.textPrimary}>{period.title}</AppText>
+                    <AppText variant="caption" color={theme.textMuted}>{getReasonLabel(period.reason)}</AppText>
+                  </View>
+                  <View style={[styles.statusBadge, { backgroundColor: period.status === 'active' ? theme.success + '20' : theme.surfaceAccent }]}>
+                    <AppText variant="micro" color={period.status === 'active' ? theme.success : theme.textMuted}>
+                      {period.status === 'active' ? 'ТЕКУЩИЙ' : 'ЗАВЕРШЁН'}
+                    </AppText>
+                  </View>
+                </View>
+                <AppText variant="caption" color={theme.textSecondary}>
+                  {formatDate(period.startedAt)}{period.endedAt ? ` — ${formatDate(period.endedAt)}` : ' — по настоящее время'}
+                </AppText>
+                {period.locationLabel ? <AppText variant="caption" color={theme.textSecondary}>{period.locationLabel}</AppText> : null}
+                <View style={[styles.periodValues, { borderTopColor: theme.border }]}>
+                  <View style={styles.periodValueBlock}>
+                    <AppText variant="micro" color={theme.textMuted}>НАЧАЛЬНОЕ</AppText>
+                    <AppText variant="label" color={theme.textPrimary} numeric>
+                      {openingEntry ? formatScaledValue(openingEntry.valueScaled, metric) : 'Не указано'}
+                    </AppText>
+                  </View>
+                  <View style={styles.periodValueBlock}>
+                    <AppText variant="micro" color={theme.textMuted}>ФИНАЛЬНОЕ</AppText>
+                    <AppText variant="label" color={theme.textPrimary} numeric>
+                      {closingEntry ? formatScaledValue(closingEntry.valueScaled, metric) : period.status === 'closed' ? 'Не записано' : '—'}
+                    </AppText>
+                  </View>
+                </View>
+                {period.note ? <AppText variant="caption" color={theme.textMuted}>{period.note}</AppText> : null}
+              </View>
+            );
+          })}
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleBlock}>
+              <AppText variant="sectionTitle" color={theme.textPrimary}>История записей</AppText>
+              <AppText variant="caption" color={theme.textMuted}>Последние изменения показателя</AppText>
+            </View>
+            <AppText variant="caption" color={theme.textMuted}>{details.entries.length}</AppText>
+          </View>
+          {details.entries.length === 0 ? (
+            <View style={[styles.emptyHistory, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <AppText variant="bodySmall" color={theme.textSecondary}>Записей пока нет</AppText>
+              <AppText variant="caption" color={theme.textMuted}>Добавь первое значение, чтобы начать историю.</AppText>
+            </View>
+          ) : (
+            <View style={[styles.entryList, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              {details.entries.slice(0, 30).map((entry, index) => (
+                <View key={entry.id}>
+                  {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}
+                  <View style={styles.entryRow}>
+                    <View style={[styles.entryDot, { backgroundColor: entry.kind === 'opening' ? theme.info : entry.kind === 'closing' ? theme.warn : tint }]} />
+                    <View style={styles.entryMain}>
+                      <AppText variant="label" color={theme.textPrimary}>
+                        {entry.kind === 'opening' ? 'Начальное значение' : entry.kind === 'closing' ? 'Финальное показание' : entry.direction === 'income' ? 'Доход' : entry.direction === 'expense' ? 'Расход' : 'Запись'}
+                      </AppText>
+                      <AppText variant="caption" color={theme.textMuted}>
+                        {formatDate(entry.occurredAt, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        {entry.note ? ` · ${entry.note}` : ''}
+                      </AppText>
+                      <AppText variant="micro" color={theme.textMuted}>{details.periods.find((period) => period.id === entry.periodId)?.title ?? 'Период'}</AppText>
+                    </View>
+                    <AppText variant="label" color={theme.textPrimary} numeric>
+                      {formatScaledValue(entry.valueScaled, metric)}
+                    </AppText>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      <EntryModal
+        visible={entryOpen}
+        theme={theme}
+        mode={metric.mode}
+        unit={metric.unit}
+        onClose={() => setEntryOpen(false)}
+        onSave={async (value, note, direction) => {
+          await createMetricEntry(db, { metricId: metric.id, value, note, direction });
+          setEntryOpen(false);
+          await refresh();
+        }}
+      />
+      <NewPeriodModal
+        visible={periodOpen}
+        theme={theme}
+        currentLocation={details.periods[0]?.locationLabel ?? ''}
+        showMeterFields={metric.mode === 'counter'}
+        onClose={() => setPeriodOpen(false)}
+        onSave={async (input) => {
+          await startNewMetricPeriod(db, { metricId: metric.id, ...input });
+          setPeriodOpen(false);
+          await refresh();
+        }}
+      />
+    </View>
+  );
+}
+
+function DetailLine({
+  icon: Icon,
+  label,
+  value,
+  theme,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  theme: ThemeColors;
+}) {
+  return (
+    <View style={styles.detailLine}>
+      <Icon color={theme.iconMuted} size={16} />
+      <AppText variant="caption" color={theme.textMuted} style={styles.detailLabel}>{label}</AppText>
+      <AppText variant="label" color={theme.textPrimary} style={styles.detailValue} numberOfLines={2}>{value}</AppText>
+    </View>
+  );
+}
+
+function EntryModal({
+  visible,
+  theme,
+  mode,
+  unit,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  theme: ThemeColors;
+  mode: 'counter' | 'event' | 'measurement';
+  unit: string;
+  onClose: () => void;
+  onSave: (value: string, note: string, direction: MetricDirection) => Promise<void>;
+}) {
+  const [value, setValue] = useState('');
+  const [note, setNote] = useState('');
+  const [direction, setDirection] = useState<MetricDirection>('expense');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (!value.trim()) {
+      setError('Укажи значение записи.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(value, note, direction);
+      setValue('');
+      setNote('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось сохранить запись.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.modalSheet, { backgroundColor: theme.background }]}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalTitleRow}>
+              <View style={styles.modalTitleCopy}>
+                <AppText variant="sectionTitle" color={theme.textPrimary}>
+                  {mode === 'counter' ? 'Новое показание' : mode === 'event' ? 'Новая операция' : 'Новое измерение'}
+                </AppText>
+                <AppText variant="caption" color={theme.textMuted}>Запись сохранится на этом устройстве</AppText>
+              </View>
+              <Pressable onPress={onClose} style={[styles.closeButton, { backgroundColor: theme.surface }]}>
+                <X size={18} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            {mode === 'event' ? (
+              <View style={styles.directionRow}>
+                {(['expense', 'income'] as const).map((item) => {
+                  const selected = direction === item;
+                  return (
+                    <Pressable
+                      key={item}
+                      onPress={() => setDirection(item)}
+                      style={[styles.directionChip, { backgroundColor: selected ? theme.surfaceAccent : theme.surface, borderColor: selected ? theme.primary : theme.border }]}
+                    >
+                      <AppText variant="label" color={selected ? theme.textPrimary : theme.textMuted}>{item === 'expense' ? 'Расход' : 'Доход'}</AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            <AppText variant="label" color={theme.textSecondary}>Значение · {unit}</AppText>
+            <TextInput
+              value={value}
+              onChangeText={setValue}
+              keyboardType="decimal-pad"
+              placeholder="0,00"
+              placeholderTextColor={theme.textMuted}
+              style={[styles.input, styles.valueInput, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+            <AppText variant="label" color={theme.textSecondary}>Комментарий (необязательно)</AppText>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Добавить заметку"
+              placeholderTextColor={theme.textMuted}
+              style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+            {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
+            <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Check color={theme.textOnAccent} size={18} />}
+              <AppText variant="button" color={theme.textOnAccent}>Сохранить запись</AppText>
+            </Pressable>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function NewPeriodModal({
+  visible,
+  theme,
+  currentLocation,
+  showMeterFields,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  theme: ThemeColors;
+  currentLocation: string;
+  showMeterFields: boolean;
+  onClose: () => void;
+  onSave: (input: {
+    reason: Exclude<MetricReason, 'initial'>;
+    locationLabel: string;
+    meterSerialNumber: string;
+    openingValue: string;
+    closingValue: string;
+    note: string;
+  }) => Promise<void>;
+}) {
+  const [reason, setReason] = useState<Exclude<MetricReason, 'initial'>>('meter_replacement');
+  const [location, setLocation] = useState(currentLocation);
+  const [serial, setSerial] = useState('');
+  const [openingValue, setOpeningValue] = useState('');
+  const [closingValue, setClosingValue] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (reason === 'relocation' && !location.trim()) {
+      setError('Укажи новый адрес или объект.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({ reason, locationLabel: location, meterSerialNumber: serial, openingValue, closingValue, note });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось начать новый период.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.modalSheet, { backgroundColor: theme.background }]}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalTitleRow}>
+              <View style={styles.modalTitleCopy}>
+                <AppText variant="sectionTitle" color={theme.textPrimary}>Новый период</AppText>
+                <AppText variant="caption" color={theme.textMuted}>Старая история останется нетронутой</AppText>
+              </View>
+              <Pressable onPress={onClose} style={[styles.closeButton, { backgroundColor: theme.surface }]}>
+                <X size={18} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <AppText variant="label" color={theme.textSecondary}>Причина перехода</AppText>
+            <View style={styles.reasonList}>
+              {([
+                { value: 'meter_replacement', label: 'Замена счётчика' },
+                { value: 'relocation', label: 'Переезд' },
+                { value: 'reset', label: 'Сброс отсчёта' },
+                { value: 'other', label: 'Другое' },
+              ] as const).map((item) => {
+                const selected = reason === item.value;
+                return (
+                  <Pressable
+                    key={item.value}
+                    onPress={() => setReason(item.value)}
+                    style={[styles.reasonOption, { backgroundColor: selected ? theme.surfaceAccent : theme.surface, borderColor: selected ? theme.primary : theme.border }]}
+                  >
+                    <AppText variant="label" color={selected ? theme.textPrimary : theme.textSecondary}>{item.label}</AppText>
+                    {selected ? <Check color={theme.primary} size={16} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+            {reason === 'relocation' || !showMeterFields ? (
+              <>
+                <AppText variant="label" color={theme.textSecondary}>Адрес или объект</AppText>
+                <TextInput
+                  value={location}
+                  onChangeText={setLocation}
+                  placeholder="Новый объект"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+                />
+              </>
+            ) : null}
+            {showMeterFields ? (
+              <>
+                <AppText variant="label" color={theme.textSecondary}>Финальное показание старого счётчика</AppText>
+                <TextInput
+                  value={closingValue}
+                  onChangeText={setClosingValue}
+                  keyboardType="decimal-pad"
+                  placeholder="Необязательно"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+                />
+                <AppText variant="label" color={theme.textSecondary}>Начальное показание нового счётчика</AppText>
+                <TextInput
+                  value={openingValue}
+                  onChangeText={setOpeningValue}
+                  keyboardType="decimal-pad"
+                  placeholder="Необязательно"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+                />
+                <AppText variant="label" color={theme.textSecondary}>Серийный номер нового счётчика</AppText>
+                <TextInput
+                  value={serial}
+                  onChangeText={setSerial}
+                  placeholder="Номер прибора"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+                />
+              </>
+            ) : null}
+            <AppText variant="label" color={theme.textSecondary}>Комментарий</AppText>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Что изменилось?"
+              placeholderTextColor={theme.textMuted}
+              style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+            <View style={[styles.notice, { backgroundColor: theme.surfaceAccent }]}>
+              <RefreshCw color={theme.textSecondary} size={17} />
+              <AppText variant="caption" color={theme.textSecondary}>
+                Новый период начнётся сегодня. Если финальное показание неизвестно, оставь поле пустым — приложение не будет рассчитывать расход через границу периодов.
+              </AppText>
+            </View>
+            {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
+            <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <RefreshCw color={theme.textOnAccent} size={17} />}
+              <AppText variant="button" color={theme.textOnAccent}>Начать новый период</AppText>
+            </Pressable>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 20 },
+  centerState: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 28, gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 4 },
+  backButton: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  headerMain: { flex: 1, minWidth: 0, gap: 2 },
+  heroCard: { borderWidth: 1, borderRadius: 22, padding: 18, gap: 7 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  largeIcon: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  heroMeta: { flex: 1, gap: 4 },
+  activeDot: { width: 8, height: 8, borderRadius: 4 },
+  heroValue: { marginTop: 7 },
+  heroDivider: { height: StyleSheet.hairlineWidth, marginTop: 10, marginBottom: 5 },
+  statRow: { flexDirection: 'row', gap: 18 },
+  statBlock: { flex: 1, gap: 4 },
+  actionsRow: { flexDirection: 'row', gap: 9 },
+  actionButton: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 9 },
+  secondaryAction: { borderWidth: 1 },
+  periodCard: { borderWidth: 1, borderRadius: 18, padding: 15, gap: 13 },
+  section: { gap: 12 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  sectionTitleBlock: { gap: 3, flex: 1 },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 5 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  detailLine: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  detailLabel: { width: 88 },
+  detailValue: { flex: 1, textAlign: 'right' },
+  historyPeriod: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8 },
+  periodHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  periodHeadingText: { flex: 1, gap: 2 },
+  periodValues: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 12 },
+  periodValueBlock: { flex: 1, gap: 4 },
+  emptyHistory: { borderWidth: 1, borderRadius: 16, padding: 18, gap: 5 },
+  entryList: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 13 },
+  entryRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  entryDot: { width: 8, height: 8, borderRadius: 4 },
+  entryMain: { flex: 1, minWidth: 0, gap: 3 },
+  separator: { height: StyleSheet.hairlineWidth, marginLeft: 18 },
+  secondaryButton: { paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12 },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
+  modalSheet: { maxHeight: '94%', minHeight: '52%', borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: 'hidden' },
+  modalHeader: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, gap: 12 },
+  modalHandle: { width: 38, height: 5, borderRadius: 3, backgroundColor: '#777777', alignSelf: 'center', opacity: 0.45 },
+  modalTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  modalTitleCopy: { flex: 1, gap: 3 },
+  closeButton: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  modalContent: { paddingHorizontal: 20, paddingBottom: 34, gap: 14 },
+  input: { minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, fontSize: 15 },
+  valueInput: { minHeight: 58, fontSize: 24, fontWeight: '600' },
+  directionRow: { flexDirection: 'row', gap: 9 },
+  directionChip: { flex: 1, minHeight: 42, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  reasonList: { gap: 8 },
+  reasonOption: { minHeight: 45, borderRadius: 12, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 13 },
+  notice: { borderRadius: 13, padding: 12, flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  submitButton: { minHeight: 50, borderRadius: 15, flexDirection: 'row', gap: 9, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+});
