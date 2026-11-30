@@ -379,7 +379,7 @@ export function CreateMetricScreen() {
         <View style={[styles.pickerScreen, { backgroundColor: theme.background }]}>
           <View style={styles.pickerHeader}><AppText variant="sectionTitle" color={theme.textPrimary}>Выбор цвета</AppText><Pressable onPress={() => setColorPickerOpen(false)} hitSlop={10}><X color={theme.textSecondary} size={20} /></Pressable></View>
           <AppText variant="caption" color={theme.textSecondary}>Выбери оттенок из палитры</AppText>
-          <View style={styles.paletteGrid}>{PICKER_COLORS.map((item) => <Pressable key={item} onPress={() => { setSelectedColor(item); setColorPickerOpen(false); }} style={[styles.paletteColor, { backgroundColor: item, borderColor: selectedColor === item ? theme.textPrimary : theme.border }]}>{selectedColor === item ? <Check color={item === '#FFFFFF' ? '#000000' : '#FFFFFF'} size={18} /> : null}</Pressable>)}</View>
+          <FlatList data={PICKER_COLORS} keyExtractor={(item) => item} numColumns={6} contentContainerStyle={styles.paletteGrid} columnWrapperStyle={styles.pickerGridRow} renderItem={({ item }) => <Pressable onPress={() => { setSelectedColor(item); setColorPickerOpen(false); }} style={[styles.paletteColor, { backgroundColor: item, borderColor: selectedColor === item ? theme.textPrimary : theme.border }]}>{selectedColor === item ? <Check color={item === '#FFFFFF' ? '#000000' : '#FFFFFF'} size={18} /> : null}</Pressable>} />
         </View>
       </Modal>
     </>
