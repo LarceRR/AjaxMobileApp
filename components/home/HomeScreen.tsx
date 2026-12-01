@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { themes } from '../../theme/colors';
 import { ChartCenter } from '../chart';
 import { HomeDevices } from './HomeDevices';
+import { MetricsPreview } from '../metrics/MetricsPreview';
 import { HomeMetrics } from './HomeMetrics';
 import { HomeStatus } from './HomeStatus';
 import { QuickScenarios } from './QuickScenarios';
@@ -103,6 +104,8 @@ export default function HomeScreen() {
         onSelectScenario={toggleScenario}
         onShowAll={() => undefined}
       />
+
+      <MetricsPreview theme={theme} />
 
       <HomeDevices
         theme={theme}
