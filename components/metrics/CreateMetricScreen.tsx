@@ -27,6 +27,21 @@ const UNIT_PRESETS: Record<MetricMode, string[]> = {
   measurement: ['°C', '%', 'кВт', 'В', 'А', 'л', 'кг', 'см', 'м', 'дБ'],
 };
 
+const CUSTOM_COLORS = [
+  '#FF453A',
+  '#FF9F0A',
+  '#FFD60A',
+  '#32D74B',
+  '#64D2FF',
+  '#0A84FF',
+  '#5E5CE6',
+  '#BF5AF2',
+  '#FF375F',
+  '#A2845E',
+  '#8E8E93',
+  '#FFFFFF',
+];
+
 function defaultUnit(mode: MetricMode) {
   if (mode === 'counter') return 'м³';
   if (mode === 'event') return '₽';
@@ -44,6 +59,18 @@ function defaultColor(mode: MetricMode) {
   if (mode === 'event') return 'success';
   return 'warn';
 }
+
+function makePickerColors() {
+  const result = ['#000000', '#333333', '#666666', '#999999', '#CCCCCC', '#FFFFFF'];
+  for (let h = 0; h < 360; h += 15) for (const l of [42, 55, 68]) {
+    const sat = 0.82, chroma = (1 - Math.abs(2 * l / 100 - 1)) * sat;
+    const x = chroma * (1 - Math.abs((h / 60) % 2 - 1)), m = l / 100 - chroma / 2;
+    const rgb = h < 60 ? [chroma,x,0] : h < 120 ? [x,chroma,0] : h < 180 ? [0,chroma,x] : h < 240 ? [0,x,chroma] : h < 300 ? [x,0,chroma] : [chroma,0,x];
+    result.push('#' + rgb.map(v => Math.round((v+m)*255).toString(16).padStart(2,'0')).join('').toUpperCase());
+  }
+  return result;
+}
+const PICKER_COLORS = makePickerColors();
 
 export function CreateMetricScreen() {
   const db = useSQLiteContext();
@@ -121,6 +148,8 @@ export function CreateMetricScreen() {
   const SelectedIcon = getMetricIcon(selectedIcon);
   const quickIconOptions = ['droplets', 'zap', 'flame', 'wallet'].map((value) => METRIC_ICON_OPTIONS.find((item) => item.value === value)).filter((item): item is (typeof METRIC_ICON_OPTIONS)[number] => Boolean(item));
   const visibleIcons = METRIC_ICON_OPTIONS.filter((item) => item.value.includes(iconSearch.trim().toLowerCase()) || item.label.toLowerCase().includes(iconSearch.trim().toLowerCase()));
+  const visibleColorOptions = [...colorOptions, ...CUSTOM_COLORS.slice(0, 3).map((color) => ({ value: color, color, label: color }))];
+
   return (
     <>
       <Stack.Screen
@@ -200,73 +229,11 @@ export function CreateMetricScreen() {
           </FormField>
           <FormField label="Цвет" theme={theme}>
             <View style={styles.colorGrid}>
-              <View style={styles.colorGridRow}>
-                {colorOptions.slice(0, 5).map((color) => {
-                  const selected = resolvedSelectedColor === color.toUpperCase();
-                  return (
-                    <Pressable
-                      key={color}
-                      onPress={() => setSelectedColor(color)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Выбрать цвет ${color}`}
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.colorChoice,
-                        {
-                          backgroundColor: theme.surface,
-                          borderColor: selected ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <View style={[styles.colorSwatch, { backgroundColor: color }]} />
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={styles.colorGridRow}>
-                {colorOptions.slice(5, 10).map((color) => {
-                  const selected = resolvedSelectedColor === color.toUpperCase();
-                  return (
-                    <Pressable
-                      key={color}
-                      onPress={() => setSelectedColor(color)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Выбрать цвет ${color}`}
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.colorChoice,
-                        {
-                          backgroundColor: theme.surface,
-                          borderColor: selected ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <View style={[styles.colorSwatch, { backgroundColor: color }]} />
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Pressable
-                onPress={() => setColorPickerOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Выбрать произвольный цвет"
-                accessibilityState={{ selected: hasCustomColor }}
-                style={[
-                  styles.colorPickerAction,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: hasCustomColor ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                <Palette color={theme.textSecondary} size={18} />
-                <AppText variant="label" color={theme.textSecondary}>
-                  Выбрать свой цвет
-                </AppText>
-                {hasCustomColor ? (
-                  <View style={[styles.colorSwatch, { backgroundColor: resolvedSelectedColor }]} />
-                ) : null}
-              </Pressable>
+              {visibleColorOptions.map((option) => {
+                const selected = selectedColor === option.value;
+                return <Pressable key={option.value} onPress={() => setSelectedColor(option.value)} accessibilityRole="button" accessibilityLabel={option.label} style={[styles.colorChoice, { borderColor: selected ? theme.textPrimary : theme.border, backgroundColor: option.color }]}>{selected ? <Check color={option.color.toLowerCase() === '#ffffff' ? '#000000' : '#FFFFFF'} size={18} /> : null}</Pressable>;
+              })}
+              <Pressable onPress={() => setColorPickerOpen(true)} accessibilityRole="button" accessibilityLabel="Открыть палитру цветов" style={[styles.colorChoice, styles.pickerAction, { backgroundColor: theme.surface, borderColor: theme.border }]}><Plus color={theme.textSecondary} size={21} /></Pressable>
             </View>
           </FormField>
 
@@ -421,17 +388,9 @@ export function CreateMetricScreen() {
       </Modal>
       <Modal visible={colorPickerOpen} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'overFullScreen'} onRequestClose={() => setColorPickerOpen(false)}>
         <View style={[styles.pickerScreen, { backgroundColor: theme.background }]}>
-          <View style={styles.pickerHeader}>
-            <AppText variant="sectionTitle" color={theme.textPrimary}>Выбор цвета</AppText>
-            <Pressable onPress={() => setColorPickerOpen(false)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Закрыть выбор цвета">
-              <X color={theme.textSecondary} size={20} />
-            </Pressable>
-          </View>
-          <MetricColorPicker
-            value={getMetricTint(selectedColor, theme)}
-            onChange={setSelectedColor}
-            theme={theme}
-          />
+          <View style={styles.pickerHeader}><AppText variant="sectionTitle" color={theme.textPrimary}>Выбор цвета</AppText><Pressable onPress={() => setColorPickerOpen(false)} hitSlop={10}><X color={theme.textSecondary} size={20} /></Pressable></View>
+          <AppText variant="caption" color={theme.textSecondary}>Выбери оттенок из палитры</AppText>
+          <View style={styles.paletteGrid}>{PICKER_COLORS.map((item) => <Pressable key={item} onPress={() => { setSelectedColor(item); setColorPickerOpen(false); }} style={[styles.paletteColor, { backgroundColor: item, borderColor: selectedColor === item ? theme.textPrimary : theme.border }]}>{selectedColor === item ? <Check color={item === '#FFFFFF' ? '#000000' : '#FFFFFF'} size={18} /> : null}</Pressable>)}</View>
         </View>
       </Modal>
     </>
