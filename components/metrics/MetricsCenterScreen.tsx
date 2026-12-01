@@ -125,7 +125,7 @@ export function MetricsCenterScreen() {
           </View>
           <View style={[styles.overviewCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <AppText variant="metric" color={theme.textPrimary} numeric>{counts.event + counts.measurement}</AppText>
-            <AppText variant="caption" color={theme.textMuted}>Других записей</AppText>
+            <AppText variant="caption" color={theme.textMuted}>Другое</AppText>
           </View>
         </View>
 
