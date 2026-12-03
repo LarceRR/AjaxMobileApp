@@ -1,5 +1,11 @@
-import { SplashScreen, Stack } from 'expo-router';
-import { useColorScheme, View } from 'react-native';
+import {
+  DarkTheme,
+  DefaultTheme,
+  SplashScreen,
+  Stack,
+  ThemeProvider,
+} from 'expo-router';
+import { useColorScheme } from 'react-native';
 import { SQLiteProvider } from 'expo-sqlite';
 import { migrateMetricsDb } from '../../features/metrics/metricsRepository';
 import { themes } from '../../theme/colors';
@@ -21,31 +27,50 @@ function RootNavigator() {
   const isInitializing = status === 'initializing';
   const colorScheme = useColorScheme();
   const theme = colorScheme === 'dark' ? themes.dark : themes.light;
+  const baseNavigationTheme =
+    colorScheme === 'dark' ? DarkTheme : DefaultTheme;
+
+  // Native Stack uses the React Navigation theme for the native ScreenStack
+  // container itself, not just for individual React Native screen content.
+  // Keeping these colors aligned prevents the white surface from appearing
+  // behind cards during interactive iOS back transitions.
+  const navigationTheme = {
+    ...baseNavigationTheme,
+    colors: {
+      ...baseNavigationTheme.colors,
+      primary: theme.primary,
+      background: theme.background,
+      card: theme.surface,
+      text: theme.textPrimary,
+      border: theme.border,
+      notification: theme.error,
+    },
+  };
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.background }}>
+    <ThemeProvider value={navigationTheme}>
       <Stack
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.background },
         }}
       >
-      <Stack.Protected
-        guard={isInitializing || isAuthenticated}
-        redirectTo="/(auth)/login"
-      >
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="devices" />
-        <Stack.Screen name="metrics" />
-      </Stack.Protected>
-      <Stack.Protected
-        guard={isInitializing || !isAuthenticated}
-        redirectTo="/(tabs)/(home)"
-      >
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
+        <Stack.Protected
+          guard={isInitializing || isAuthenticated}
+          redirectTo="/(auth)/login"
+        >
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="devices" />
+          <Stack.Screen name="metrics" />
+        </Stack.Protected>
+        <Stack.Protected
+          guard={isInitializing || !isAuthenticated}
+          redirectTo="/(tabs)/(home)"
+        >
+          <Stack.Screen name="(auth)" />
+        </Stack.Protected>
       </Stack>
-    </View>
+    </ThemeProvider>
   );
 }
 
