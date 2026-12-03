@@ -67,6 +67,13 @@ function formatDelta(value: number, precision: number, unit: string) {
   return unit === '₽' ? `${formatted} ₽` : `${formatted} ${unit}`;
 }
 
+function formatEntryPlaceholder(valueScaled: number, precision: number) {
+  return (valueScaled / 10 ** precision).toLocaleString('ru-RU', {
+    minimumFractionDigits: precision,
+    maximumFractionDigits: precision,
+  });
+}
+
 function formatDateInput(date: Date) {
   if (Number.isNaN(date.getTime())) return '';
   const day = String(date.getDate()).padStart(2, '0');
@@ -705,6 +712,11 @@ export function MetricDetailsScreen() {
           theme={theme}
           mode={metric.mode}
           unit={metric.unit}
+          valuePlaceholder={
+            metric.mode === 'counter' && details.entries[0]
+              ? formatEntryPlaceholder(details.entries[0].valueScaled, metric.precision)
+              : '0,00'
+          }
           onClose={() => setEntryOpen(false)}
           onSave={async (value, occurredAt, note, direction, categoryId) => {
             if (!userId) throw new Error('Войдите в аккаунт, чтобы добавить запись.');
@@ -913,6 +925,7 @@ function EntryModal({
   theme,
   mode,
   unit,
+  valuePlaceholder,
   onClose,
   onSave,
 }: {
@@ -920,6 +933,7 @@ function EntryModal({
   theme: ThemeColors;
   mode: 'counter' | 'event' | 'measurement';
   unit: string;
+  valuePlaceholder: string;
   onClose: () => void;
   onSave: (value: string, occurredAt: string, note: string, direction: MetricDirection, categoryId: string) => Promise<void>;
 }) {
@@ -1017,7 +1031,7 @@ function EntryModal({
               value={value}
               onChangeText={setValue}
               keyboardType="decimal-pad"
-              placeholder="0,00"
+              placeholder={valuePlaceholder}
               placeholderTextColor={theme.textMuted}
               style={[styles.input, styles.valueInput, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
             />
