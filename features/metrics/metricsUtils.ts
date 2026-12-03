@@ -8,6 +8,12 @@ export type CounterUsageSample = {
 
 export type CounterUsageGranularity = 'readings' | 'day' | 'month' | 'year';
 
+export type CounterUsagePoint = {
+  value: number;
+  label: string;
+  estimated?: boolean;
+};
+
 const DAY_MS = 86_400_000;
 
 export function formatScaledValue(value: number | null | undefined, metric: Pick<Metric, 'precision' | 'unit' | 'mode'>) {
@@ -131,8 +137,8 @@ export function getCounterUsageGranularity(
   start: Date,
   end: Date,
 ): CounterUsageGranularity {
-  const firstDay = startOfLocalDay(start).getTime();
-  const lastDay = startOfLocalDay(end).getTime();
+  const firstDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const lastDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
   const dayCount = Math.max(1, Math.floor((lastDay - firstDay) / DAY_MS) + 1);
 
   if (dayCount <= 2) return 'readings';
@@ -147,7 +153,7 @@ export function getCounterUsagePoints(
   start: Date,
   end: Date,
   precision: number,
-): ChartPoint[] {
+): CounterUsagePoint[] {
   const rangeStart = startOfLocalDay(start).getTime();
   const rangeEnd = addLocalDays(startOfLocalDay(end), 1).getTime();
   const scale = 10 ** precision;

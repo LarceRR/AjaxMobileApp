@@ -19,7 +19,7 @@ export type DateRangePreset = DateRange & {
 type DateRangePickerProps = {
   visible: boolean;
   value: DateRange;
-  maximumDate: Date;
+  today: Date;
   minimumDate: Date;
   maximumDate?: Date;
   presets?: readonly DateRangePreset[];
@@ -224,7 +224,7 @@ function CalendarGrid({
   onSelect,
 }: {
   month: Date;
-  today: Date;
+  maximumDate: Date;
   minimumDate: Date;
   temporaryStart: Date;
   temporaryEnd: Date;
