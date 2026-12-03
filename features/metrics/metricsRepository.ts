@@ -828,12 +828,13 @@ export async function createMetricEntry(
   const occurredAtDate = new Date(input.occurredAt ?? now);
   if (!Number.isFinite(occurredAtDate.getTime())) throw new Error('Укажите корректную дату записи.');
 
+  const periodStart = new Date(period.started_at).getTime();
+  if (Number.isFinite(periodStart) && occurredAtDate.getTime() < periodStart) {
+    throw new Error('Дата записи не может быть раньше начала текущего периода.');
+  }
+
   if (metric.mode === 'counter') {
     const instant = occurredAtDate.getTime();
-    const periodStart = new Date(period.started_at).getTime();
-    if (Number.isFinite(periodStart) && instant < periodStart) {
-      throw new Error('Дата показания не может быть раньше начала текущего периода.');
-    }
     const rows = await db.getAllAsync<{ value_scaled: number; occurred_at: string; created_at: string }>(
       `SELECT value_scaled, occurred_at, created_at
        FROM metric_entries
@@ -1179,8 +1180,10 @@ export async function updateMetricEntry(
     kind: 'opening' | 'regular' | 'closing';
     period_id: string;
     period_started_at: string;
+    period_ended_at: string | null;
   }>(
-    `SELECT e.value_scaled, e.occurred_at, e.kind, e.period_id, p.started_at AS period_started_at
+    `SELECT e.value_scaled, e.occurred_at, e.kind, e.period_id,
+            p.started_at AS period_started_at, p.ended_at AS period_ended_at
      FROM metric_entries e
      INNER JOIN metric_periods p ON p.id = e.period_id AND p.metric_id = e.metric_id AND p.owner_user_id = e.owner_user_id
      WHERE e.id = ? AND e.metric_id = ? AND e.owner_user_id = ?`,
@@ -1214,11 +1217,16 @@ export async function updateMetricEntry(
   const occurredAt = new Date(input.occurredAt);
   if (!Number.isFinite(occurredAt.getTime())) throw new Error('Укажите корректную дату записи.');
 
+  const periodStart = new Date(current.period_started_at).getTime();
+  if (Number.isFinite(periodStart) && occurredAt.getTime() < periodStart) {
+    throw new Error('Дата записи не может быть раньше начала периода.');
+  }
+  const periodEnd = current.period_ended_at ? new Date(current.period_ended_at).getTime() : null;
+  if (periodEnd !== null && Number.isFinite(periodEnd) && occurredAt.getTime() > periodEnd) {
+    throw new Error('Дата записи не может быть позже окончания периода.');
+  }
+
   if (metric.mode === 'counter') {
-    const periodStart = new Date(current.period_started_at).getTime();
-    if (Number.isFinite(periodStart) && occurredAt.getTime() < periodStart) {
-      throw new Error('Дата показания не может быть раньше начала периода.');
-    }
     const rows = await db.getAllAsync<{ value_scaled: number; occurred_at: string; created_at: string }>(
       'SELECT value_scaled, occurred_at, created_at FROM metric_entries WHERE metric_id = ? AND period_id = ? AND owner_user_id = ? AND id != ? ORDER BY occurred_at ASC, created_at ASC',
       metricId,
