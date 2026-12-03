@@ -26,7 +26,13 @@ export default function ProfileScreen() {
       style={[styles.container, { backgroundColor: theme.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentInsetAdjustmentBehavior={
+          Platform.OS === 'ios' ? 'automatic' : 'never'
+        }
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.avatarBlock}>
           <View style={[styles.avatar, { backgroundColor: theme.surfaceAccent }]}>
             <Image
