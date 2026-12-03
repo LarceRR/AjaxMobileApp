@@ -141,7 +141,7 @@ export function getCounterUsageGranularity(
   const lastDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
   const dayCount = Math.max(1, Math.floor((lastDay - firstDay) / DAY_MS) + 1);
 
-  if (dayCount <= 2) return 'readings';
+  if (dayCount <= 1) return 'readings';
   if (dayCount <= 120) return 'day';
   if (dayCount <= 1_095) return 'month';
   return 'year';
@@ -207,30 +207,50 @@ export function getCounterUsagePoints(
     const overlapEnd = Math.min(sampleEnd, rangeEnd);
     if (overlapEnd <= overlapStart) continue;
 
+    const segments: { date: Date; start: number; end: number }[] = [];
     const firstBucket = bucketStart(new Date(overlapStart), granularity);
-    const lastBucket = bucketStart(new Date(Math.max(overlapStart, overlapEnd - 1)), granularity);
-    const intervalCrossesBuckets = firstBucket.getTime() !== lastBucket.getTime();
-    const rangeCutsInterval = sampleStart < rangeStart || sampleEnd > rangeEnd;
     let cursor = firstBucket;
 
     while (cursor.getTime() < overlapEnd) {
       const next = nextBucket(cursor, granularity);
       const partStart = Math.max(overlapStart, cursor.getTime());
       const partEnd = Math.min(overlapEnd, next.getTime());
-
-      if (partEnd > partStart) {
-        const key = cursor.toISOString();
-        const bucket = buckets.get(key) ?? {
-          date: cursor,
-          valueScaled: 0,
-          estimated: false,
-        };
-        bucket.valueScaled += sample.valueScaled * ((partEnd - partStart) / duration);
-        bucket.estimated ||= intervalCrossesBuckets || rangeCutsInterval;
-        buckets.set(key, bucket);
-      }
-
+      if (partEnd > partStart) segments.push({ date: cursor, start: partStart, end: partEnd });
       cursor = next;
+    }
+
+    const overlapDuration = overlapEnd - overlapStart;
+    const targetScaledTotal = Math.round(sample.valueScaled * (overlapDuration / duration));
+    const allocations = segments.map((segment) => {
+      const exact = sample.valueScaled * ((segment.end - segment.start) / duration);
+      return { ...segment, amount: Math.floor(exact), fraction: exact - Math.floor(exact) };
+    });
+    let remainder = targetScaledTotal - allocations.reduce((sum, segment) => sum + segment.amount, 0);
+    const remainderOrder = [...allocations.keys()].sort(
+      (first, second) => allocations[second].fraction - allocations[first].fraction,
+    );
+    for (let index = 0; index < remainder && index < remainderOrder.length; index += 1) {
+      allocations[remainderOrder[index]].amount += 1;
+    }
+
+    const firstBucketDate = segments[0]?.date;
+    const lastBucketDate = segments[segments.length - 1]?.date;
+    const intervalCrossesBuckets = !!firstBucketDate
+      && !!lastBucketDate
+      && firstBucketDate.getTime() !== lastBucketDate.getTime();
+    const rangeCutsInterval = sampleStart < rangeStart || sampleEnd > rangeEnd;
+
+    for (const segment of allocations) {
+      const key = segment.date.toISOString();
+      const bucket = buckets.get(key) ?? {
+        date: segment.date,
+        valueScaled: 0,
+        estimated: false,
+      };
+      bucket.valueScaled += segment.amount;
+      bucket.estimated ||= intervalCrossesBuckets || rangeCutsInterval;
+      buckets.set(key, bucket);
+    }
     }
   }
 

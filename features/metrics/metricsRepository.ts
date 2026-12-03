@@ -618,13 +618,31 @@ export async function getMetricDetails(
     metricId,
     userId,
   );
-  const entries = await db.getAllAsync<EntryRow>(
-    `SELECT * FROM metric_entries
-     WHERE metric_id = ? AND owner_user_id = ?
-     ORDER BY occurred_at DESC, created_at DESC`,
-    metricId,
-    userId,
-  );
+  const entries = row.mode === 'counter'
+    ? await db.getAllAsync<EntryRow>(
+        `SELECT * FROM metric_entries
+         WHERE metric_id = ? AND owner_user_id = ?
+         ORDER BY occurred_at DESC, created_at DESC`,
+        metricId,
+        userId,
+      )
+    : await db.getAllAsync<EntryRow>(
+        `SELECT * FROM metric_entries
+         WHERE metric_id = ? AND owner_user_id = ? AND (
+           kind IN ('opening', 'closing')
+           OR id IN (
+             SELECT id FROM metric_entries
+             WHERE metric_id = ? AND owner_user_id = ? AND kind = 'regular'
+             ORDER BY occurred_at DESC, created_at DESC
+             LIMIT 200
+           )
+         )
+         ORDER BY occurred_at DESC, created_at DESC`,
+        metricId,
+        userId,
+        metricId,
+        userId,
+      );
 
   let eventStats: MetricEventSummary | null = null;
   if (row.mode === 'event' && row.active_period_id) {

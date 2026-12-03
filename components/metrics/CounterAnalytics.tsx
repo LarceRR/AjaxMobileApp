@@ -81,11 +81,15 @@ export function CounterAnalytics({
     dateBounds.maximumDate,
   );
 
-  function applyRange(nextRange: DateRange) {
-    setSelectedRange({
-      start: startOfDay(nextRange.start),
-      end: startOfDay(nextRange.end),
-    });
+  function applyRange(nextRange: DateRange, presetId?: string) {
+    if (presetId === 'all-time') {
+      setSelectedRange(null);
+    } else {
+      setSelectedRange({
+        start: startOfDay(nextRange.start),
+        end: startOfDay(nextRange.end),
+      });
+    }
     setSelectedIndex(-1);
   }
 
@@ -237,6 +241,13 @@ function buildDateRangePresets(minimumDate: Date, maximumDate: Date): DateRangeP
     start.setDate(start.getDate() - (days - 1));
     addPreset(`last-${days}`, `${days} дней`, start, maximumDate);
   }
+
+  const lastYearStart = new Date(maximumDate);
+  lastYearStart.setFullYear(lastYearStart.getFullYear() - 1);
+  addPreset('last-12-months', '12 месяцев', lastYearStart, maximumDate);
+
+  const currentMonthStart = new Date(maximumDate.getFullYear(), maximumDate.getMonth(), 1);
+  addPreset('this-month', 'Этот месяц', currentMonthStart, maximumDate);
 
   const currentYearStart = new Date(maximumDate.getFullYear(), 0, 1);
   addPreset('this-year', 'Этот год', currentYearStart, maximumDate);

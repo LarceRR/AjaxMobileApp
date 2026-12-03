@@ -24,7 +24,7 @@ type DateRangePickerProps = {
   maximumDate?: Date;
   presets?: readonly DateRangePreset[];
   theme: ThemeColors;
-  onChange: (range: DateRange) => void;
+  onChange: (range: DateRange, presetId?: string) => void;
   onClose: () => void;
 };
 
@@ -77,7 +77,7 @@ export function DateRangePicker({
     setTemporaryStart(start);
     setTemporaryEnd(end);
     setMonth(new Date(end.getFullYear(), end.getMonth(), 1));
-    onChange({ start, end });
+    onChange({ start, end }, preset.id);
     onClose();
   };
 
@@ -142,22 +142,30 @@ export function DateRangePicker({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.presetList}
             >
-              {presets.map((preset) => (
-                <Pressable
-                  key={preset.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={preset.label}
-                  onPress={() => applyPreset(preset)}
-                  style={[
-                    styles.presetButton,
-                    { backgroundColor: theme.surfaceAccent, borderColor: theme.border },
-                  ]}
-                >
-                  <AppText variant="micro" color={theme.textPrimary}>
-                    {preset.label}
-                  </AppText>
-                </Pressable>
-              ))}
+              {presets.map((preset) => {
+                const selected = isSameDay(value.start, preset.start)
+                  && isSameDay(value.end, preset.end);
+                return (
+                  <Pressable
+                    key={preset.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={preset.label}
+                    accessibilityState={{ selected }}
+                    onPress={() => applyPreset(preset)}
+                    style={[
+                      styles.presetButton,
+                      {
+                        backgroundColor: selected ? theme.surfaceAccent : theme.surface,
+                        borderColor: selected ? theme.borderAccent : theme.border,
+                      },
+                    ]}
+                  >
+                    <AppText variant="micro" color={theme.textPrimary}>
+                      {preset.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
             </ScrollView>
           ) : null}
 
