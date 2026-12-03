@@ -1,5 +1,5 @@
 import { NativeTabs } from 'expo-router/native-tabs';
-import { DynamicColorIOS, Platform, useColorScheme } from 'react-native';
+import { DynamicColorIOS, Platform, useColorScheme, View } from 'react-native';
 import { themes, type ThemeColors } from '../../../theme/colors';
 
 function platformColor(light: string, dark: string, fallback: string) {
@@ -83,14 +83,19 @@ const TAB_TRIGGERS = [
 export default function TabLayout() {
   const options = useTabOptions();
 
+  const colorScheme = useColorScheme();
+  const theme = colorScheme === 'dark' ? themes.dark : themes.light;
+
   return (
-    <NativeTabs
-      {...options.platform}
-      tintColor={options.tintColor}
-      iconColor={options.iconColor}
-      labelStyle={options.labelStyle}
-    >
-      {TAB_TRIGGERS}
-    </NativeTabs>
+    <View style={{ flex: 1, backgroundColor: theme.background }}>
+      <NativeTabs
+        {...options.platform}
+        tintColor={options.tintColor}
+        iconColor={options.iconColor}
+        labelStyle={options.labelStyle}
+      >
+        {TAB_TRIGGERS}
+      </NativeTabs>
+    </View>
   );
 }
