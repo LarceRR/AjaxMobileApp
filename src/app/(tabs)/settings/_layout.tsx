@@ -24,6 +24,17 @@ export default function SettingsLayout() {
     <Stack
       screenOptions={{
         headerBackButtonDisplayMode: 'minimal',
+        headerTitleStyle: {
+          color: theme.textPrimary,
+          fontSize: 17,
+          fontWeight: '600',
+        },
+        headerUserInterfaceStyle:
+          Platform.OS === 'ios'
+            ? colorScheme === 'dark'
+              ? 'dark'
+              : 'light'
+            : undefined,
         contentStyle: { backgroundColor: theme.background },
         ...androidHeaderOptions,
       }}
