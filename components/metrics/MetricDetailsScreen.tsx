@@ -125,6 +125,7 @@ export function MetricDetailsScreen() {
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
   const [selectedHistoryPeriodId, setSelectedHistoryPeriodId] = useState<string | null>(null);
   const [periodHistoryOpen, setPeriodHistoryOpen] = useState(false);
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(30);
   const [chartInteracting, setChartInteracting] = useState(false);
   const [editingEntry, setEditingEntry] = useState<MetricEntry | null>(null);
   const [metricEditOpen, setMetricEditOpen] = useState(false);
@@ -189,6 +190,11 @@ export function MetricDetailsScreen() {
       ? entries.filter((entry) => entry.periodId === selectedHistoryPeriodId)
       : entries;
   }, [details?.entries, selectedHistoryPeriodId]);
+  const visibleHistoryEntries = historyEntries.slice(0, historyVisibleCount);
+
+  useEffect(() => {
+    setHistoryVisibleCount(30);
+  }, [selectedHistoryPeriodId]);
 
   const removeEntry = useCallback(async (entryId: string) => {
     if (!metric?.id || !userId) return;
@@ -416,7 +422,7 @@ export function MetricDetailsScreen() {
         {metric.mode === 'counter' ? (
           <CounterAnalytics
             metric={metric}
-            entries={currentEntries}
+            entries={details.entries}
             dynamicPoints={trendPoints}
             theme={theme}
             color={tint}
@@ -614,7 +620,7 @@ export function MetricDetailsScreen() {
             </View>
           ) : (
             <View style={[styles.entryList, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              {historyEntries.map((entry, index) => {
+              {visibleHistoryEntries.map((entry, index) => {
                 const title = entry.kind === 'opening'
                   ? 'Начальное значение'
                   : entry.kind === 'closing'
@@ -643,12 +649,21 @@ export function MetricDetailsScreen() {
                       onEdit={() => setEditingEntry(entry)}
                       onDelete={() => confirmDeleteEntry(entry)}
                     />
-                    {index < historyEntries.length - 1
+                    {index < visibleHistoryEntries.length - 1
                       ? <View style={[styles.separator, { backgroundColor: theme.border }]} />
                       : null}
                   </View>
                 );
               })}
+              {historyVisibleCount < historyEntries.length ? (
+                <Pressable
+                  onPress={() => setHistoryVisibleCount((count) => count + 30)}
+                  style={styles.showMoreHistory}
+                  accessibilityRole="button"
+                >
+                  <AppText variant="caption" color={theme.textSecondary}>Показать ещё</AppText>
+                </Pressable>
+              ) : null}
             </View>
           )}
         </View>
@@ -1448,6 +1463,7 @@ const styles = StyleSheet.create({
   entryRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 14, paddingVertical: 10 },
   entryMain: { flex: 1, minWidth: 0, gap: 4 },
   entryValue: { maxWidth: '42%', textAlign: 'right' },
+  showMoreHistory: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
   separator: { height: StyleSheet.hairlineWidth, marginHorizontal: 13 },
   secondaryButton: { paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },

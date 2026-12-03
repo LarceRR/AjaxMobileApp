@@ -1,11 +1,14 @@
 import type { Metric, MetricEntry, MetricReason } from './types';
 
 export type CounterUsageSample = {
-  date: Date;
+  start: Date;
+  end: Date;
   valueScaled: number;
 };
 
-export type CounterUsageGranularity = 'day' | 'month' | 'year';
+export type CounterUsageGranularity = 'readings' | 'day' | 'month' | 'year';
+
+const DAY_MS = 86_400_000;
 
 export function formatScaledValue(value: number | null | undefined, metric: Pick<Metric, 'precision' | 'unit' | 'mode'>) {
   if (value === null || value === undefined) return 'Нет данных';
@@ -72,49 +75,70 @@ export function getLatestCounterDelta(entries: MetricEntry[]) {
 export function getCounterUsageSamples(
   entries: readonly MetricEntry[],
 ): CounterUsageSample[] {
+  const entriesByPeriod = new Map<string, MetricEntry[]>();
+
+  for (const entry of entries) {
+    const current = entriesByPeriod.get(entry.periodId) ?? [];
+    current.push(entry);
+    entriesByPeriod.set(entry.periodId, current);
+  }
+
   const samples: CounterUsageSample[] = [];
-  const periodEntries = [...entries].sort(
-    (first, second) =>
-      first.occurredAt.localeCompare(second.occurredAt) ||
-      first.createdAt.localeCompare(second.createdAt),
-  );
 
-  let previous: MetricEntry | undefined;
-  for (const entry of periodEntries) {
-    if (!previous || entry.kind === 'opening') {
+  for (const periodEntries of entriesByPeriod.values()) {
+    const sorted = [...periodEntries].sort(
+      (first, second) =>
+        first.occurredAt.localeCompare(second.occurredAt) ||
+        first.createdAt.localeCompare(second.createdAt),
+    );
+
+    let previous: MetricEntry | null = null;
+    for (const entry of sorted) {
+      if (entry.kind === 'opening') {
+        previous = entry;
+        continue;
+      }
+
+      if (!previous) {
+        previous = entry;
+        continue;
+      }
+
+      const start = new Date(previous.occurredAt);
+      const end = new Date(entry.occurredAt);
+      const delta = entry.valueScaled - previous.valueScaled;
       previous = entry;
-      continue;
-    }
 
-    const date = new Date(entry.occurredAt);
-    const delta = entry.valueScaled - previous.valueScaled;
-    previous = entry;
-    if (Number.isFinite(date.getTime()) && delta >= 0) {
-      samples.push({ date, valueScaled: delta });
+      if (
+        Number.isFinite(start.getTime()) &&
+        Number.isFinite(end.getTime()) &&
+        end.getTime() >= start.getTime() &&
+        delta >= 0
+      ) {
+        samples.push({ start, end, valueScaled: delta });
+      }
     }
   }
 
-  return samples.sort((first, second) => first.date.getTime() - second.date.getTime());
+  return samples.sort(
+    (first, second) =>
+      first.end.getTime() - second.end.getTime() ||
+      first.start.getTime() - second.start.getTime(),
+  );
 }
 
-export function getCounterUsageTotal(
-  samples: readonly CounterUsageSample[],
+export function getCounterUsageGranularity(
   start: Date,
   end: Date,
-): number | null {
-  const startTime = startOfLocalDay(start).getTime();
-  const endTime = startOfLocalDay(end).getTime();
-  let total = 0;
-  let hasSamples = false;
+): CounterUsageGranularity {
+  const firstDay = startOfLocalDay(start).getTime();
+  const lastDay = startOfLocalDay(end).getTime();
+  const dayCount = Math.max(1, Math.floor((lastDay - firstDay) / DAY_MS) + 1);
 
-  for (const sample of samples) {
-    const sampleDay = startOfLocalDay(sample.date).getTime();
-    if (sampleDay < startTime || sampleDay > endTime) continue;
-    total += sample.valueScaled;
-    hasSamples = true;
-  }
-
-  return hasSamples ? total : null;
+  if (dayCount <= 2) return 'readings';
+  if (dayCount <= 120) return 'day';
+  if (dayCount <= 1_095) return 'month';
+  return 'year';
 }
 
 export function getCounterUsagePoints(
@@ -123,42 +147,135 @@ export function getCounterUsagePoints(
   start: Date,
   end: Date,
   precision: number,
-): { value: number; label: string }[] {
-  const startTime = startOfLocalDay(start).getTime();
-  const endTime = startOfLocalDay(end).getTime();
-  const grouped = new Map<string, { date: Date; valueScaled: number }>();
+): ChartPoint[] {
+  const rangeStart = startOfLocalDay(start).getTime();
+  const rangeEnd = addLocalDays(startOfLocalDay(end), 1).getTime();
+  const scale = 10 ** precision;
+
+  if (granularity === 'readings') {
+    return samples
+      .filter((sample) => {
+        const sampleTime = sample.end.getTime();
+        return sampleTime >= rangeStart && sampleTime < rangeEnd;
+      })
+      .map((sample) => ({
+        value: sample.valueScaled / scale,
+        label: new Intl.DateTimeFormat('ru-RU', {
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(sample.end),
+        estimated: false,
+      }));
+  }
+
+  const buckets = new Map<string, {
+    date: Date;
+    valueScaled: number;
+    estimated: boolean;
+  }>();
 
   for (const sample of samples) {
-    const sampleDay = startOfLocalDay(sample.date).getTime();
-    if (sampleDay < startTime || sampleDay > endTime) continue;
+    const sampleStart = sample.start.getTime();
+    const sampleEnd = sample.end.getTime();
+    if (sampleEnd <= rangeStart || sampleStart >= rangeEnd) continue;
 
-    const date = sample.date;
-    const key =
-      granularity === 'year'
-        ? `${date.getFullYear()}-${date.getMonth()}`
-        : granularity === 'month'
-          ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
-          : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}-${date.getHours()}`;
-    const group = grouped.get(key);
-    if (group) {
-      group.valueScaled += sample.valueScaled;
-    } else {
-      grouped.set(key, { date, valueScaled: sample.valueScaled });
+    const duration = sampleEnd - sampleStart;
+    if (duration <= 0) {
+      const bucketDate = bucketStart(sample.end, granularity);
+      if (sampleEnd >= rangeStart && sampleEnd < rangeEnd) {
+        const key = bucketDate.toISOString();
+        const bucket = buckets.get(key) ?? {
+          date: bucketDate,
+          valueScaled: 0,
+          estimated: false,
+        };
+        bucket.valueScaled += sample.valueScaled;
+        buckets.set(key, bucket);
+      }
+      continue;
+    }
+
+    const overlapStart = Math.max(sampleStart, rangeStart);
+    const overlapEnd = Math.min(sampleEnd, rangeEnd);
+    if (overlapEnd <= overlapStart) continue;
+
+    const firstBucket = bucketStart(new Date(overlapStart), granularity);
+    const lastBucket = bucketStart(new Date(Math.max(overlapStart, overlapEnd - 1)), granularity);
+    const intervalCrossesBuckets = firstBucket.getTime() !== lastBucket.getTime();
+    const rangeCutsInterval = sampleStart < rangeStart || sampleEnd > rangeEnd;
+    let cursor = firstBucket;
+
+    while (cursor.getTime() < overlapEnd) {
+      const next = nextBucket(cursor, granularity);
+      const partStart = Math.max(overlapStart, cursor.getTime());
+      const partEnd = Math.min(overlapEnd, next.getTime());
+
+      if (partEnd > partStart) {
+        const key = cursor.toISOString();
+        const bucket = buckets.get(key) ?? {
+          date: cursor,
+          valueScaled: 0,
+          estimated: false,
+        };
+        bucket.valueScaled += sample.valueScaled * ((partEnd - partStart) / duration);
+        bucket.estimated ||= intervalCrossesBuckets || rangeCutsInterval;
+        buckets.set(key, bucket);
+      }
+
+      cursor = next;
     }
   }
 
-  return [...grouped.values()].map(({ date, valueScaled }) => ({
-    value: valueScaled / 10 ** precision,
-    label:
-      granularity === 'year'
-        ? new Intl.DateTimeFormat('ru-RU', { month: 'short' }).format(date)
-        : granularity === 'month'
-          ? String(date.getDate())
-          : new Intl.DateTimeFormat('ru-RU', {
-              hour: '2-digit',
-              minute: '2-digit',
-            }).format(date),
+  const ordered = [...buckets.values()].sort(
+    (first, second) => first.date.getTime() - second.date.getTime(),
+  );
+  const spansMultipleYears = start.getFullYear() !== end.getFullYear();
+
+  return ordered.map((bucket) => ({
+    value: Math.round(bucket.valueScaled) / scale,
+    label: formatUsageBucketLabel(bucket.date, granularity, spansMultipleYears),
+    estimated: bucket.estimated,
   }));
+}
+
+function bucketStart(date: Date, granularity: Exclude<CounterUsageGranularity, 'readings'>) {
+  if (granularity === 'year') return new Date(date.getFullYear(), 0, 1);
+  if (granularity === 'month') return new Date(date.getFullYear(), date.getMonth(), 1);
+  return startOfLocalDay(date);
+}
+
+function nextBucket(
+  date: Date,
+  granularity: Exclude<CounterUsageGranularity, 'readings'>,
+) {
+  if (granularity === 'year') return new Date(date.getFullYear() + 1, 0, 1);
+  if (granularity === 'month') return new Date(date.getFullYear(), date.getMonth() + 1, 1);
+  return addLocalDays(date, 1);
+}
+
+function addLocalDays(date: Date, amount: number) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + amount);
+  return result;
+}
+
+function formatUsageBucketLabel(
+  date: Date,
+  granularity: Exclude<CounterUsageGranularity, 'readings'>,
+  includeYear: boolean,
+) {
+  if (granularity === 'year') return String(date.getFullYear());
+  if (granularity === 'month') {
+    return new Intl.DateTimeFormat('ru-RU', includeYear
+      ? { month: 'short', year: '2-digit' }
+      : { month: 'long' }).format(date);
+  }
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+  }).format(date);
 }
 
 function startOfLocalDay(date: Date): Date {

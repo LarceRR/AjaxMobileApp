@@ -5,6 +5,7 @@ export type ChartPeriod = 'day' | 'week' | 'month' | 'year';
 export type ChartPoint = {
   value: number;
   label: string;
+  estimated?: boolean;
 };
 
 export type ChartDatum = {

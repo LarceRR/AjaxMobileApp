@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { CalendarDays, ChevronDown } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SmoothAreaChart } from '../chart/SmoothAreaChart';
 import type { ChartPoint } from '../chart/types';
+import { DateRangePicker, type DateRange, type DateRangePreset } from '../chart/DateRangePicker';
 import { AppText } from '../Typography';
 import {
   formatScaledValue,
+  getCounterUsageGranularity,
   getCounterUsagePoints,
   getCounterUsageSamples,
-  getCounterUsageTotal,
-  type CounterUsageGranularity,
 } from '../../features/metrics/metricsUtils';
 import type { Metric, MetricEntry } from '../../features/metrics/types';
 import type { ThemeColors } from '../../theme/colors';
@@ -23,12 +23,6 @@ type Props = {
   onInteractionChange?: (active: boolean) => void;
 };
 
-const GRANULARITIES: { id: CounterUsageGranularity; label: string }[] = [
-  { id: 'day', label: 'День' },
-  { id: 'month', label: 'Месяц' },
-  { id: 'year', label: 'Год' },
-];
-
 export function CounterAnalytics({
   metric,
   entries,
@@ -39,29 +33,39 @@ export function CounterAnalytics({
 }: Props) {
   const [chartType, setChartType] = useState<'dynamic' | 'difference'>('difference');
   const [selectedDynamicIndex, setSelectedDynamicIndex] = useState(-1);
-  const [granularity, setGranularity] = useState<CounterUsageGranularity>('year');
-  const [anchor, setAnchor] = useState(() => startOfGranularity(new Date(), 'year'));
   const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [selectedRange, setSelectedRange] = useState<DateRange | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const samples = useMemo(() => getCounterUsageSamples(entries), [entries]);
+  const today = useMemo(() => startOfDay(new Date()), []);
 
-  const range = useMemo(
-    () => getRange(anchor, granularity),
-    [anchor, granularity],
+  const dateBounds = useMemo(() => {
+    let earliest = today;
+    let latest = today;
+    for (const entry of entries) {
+      const date = new Date(entry.occurredAt);
+      if (!Number.isFinite(date.getTime())) continue;
+      if (date < earliest) earliest = date;
+      if (date > latest) latest = date;
+    }
+    return {
+      minimumDate: startOfDay(earliest),
+      maximumDate: startOfDay(latest),
+    };
+  }, [entries, today]);
+
+  const range = selectedRange ?? {
+    start: dateBounds.minimumDate,
+    end: dateBounds.maximumDate,
+  };
+  const presets = useMemo(
+    () => buildDateRangePresets(dateBounds.minimumDate, dateBounds.maximumDate),
+    [dateBounds.maximumDate, dateBounds.minimumDate],
   );
-  const previousRange = useMemo(
-    () => getRange(shiftAnchor(anchor, granularity, -1), granularity),
-    [anchor, granularity],
-  );
+  const granularity = getCounterUsageGranularity(range.start, range.end);
   const chartPoints = useMemo(
     () => getCounterUsagePoints(samples, granularity, range.start, range.end, metric.precision),
     [granularity, metric.precision, range.end, range.start, samples],
-  );
-  const currentTotal = getCounterUsageTotal(samples, range.start, range.end);
-  const previousTotal = getCounterUsageTotal(samples, previousRange.start, previousRange.end);
-  const currentLabel = formatGranularityLabel(anchor, granularity);
-  const previousLabel = formatGranularityLabel(
-    shiftAnchor(anchor, granularity, -1),
-    granularity,
   );
   const chartIndex = selectedIndex < 0
     ? Math.max(0, chartPoints.length - 1)
@@ -70,26 +74,18 @@ export function CounterAnalytics({
   const dynamicIndex = selectedDynamicIndex < 0
     ? Math.max(0, dynamicPoints.length - 1)
     : Math.min(selectedDynamicIndex, Math.max(dynamicPoints.length - 1, 0));
+  const rangeLabel = formatDateRangeLabel(
+    range.start,
+    range.end,
+    dateBounds.minimumDate,
+    dateBounds.maximumDate,
+  );
 
-  const earliestEntry = entries.reduce<Date | null>((earliest, entry) => {
-    const date = new Date(entry.occurredAt);
-    if (!Number.isFinite(date.getTime())) return earliest;
-    return earliest === null || date < earliest ? date : earliest;
-  }, null);
-  const canGoBack =
-    earliestEntry !== null &&
-    previousRange.end >= startOfDay(earliestEntry);
-  const canGoForward =
-    range.start < startOfGranularity(new Date(), granularity);
-
-  function changeGranularity(next: CounterUsageGranularity) {
-    setGranularity(next);
-    setAnchor(startOfGranularity(anchor, next));
-    setSelectedIndex(-1);
-  }
-
-  function shiftPeriod(amount: number) {
-    setAnchor(shiftAnchor(anchor, granularity, amount));
+  function applyRange(nextRange: DateRange) {
+    setSelectedRange({
+      start: startOfDay(nextRange.start),
+      end: startOfDay(nextRange.end),
+    });
     setSelectedIndex(-1);
   }
 
@@ -166,104 +162,31 @@ export function CounterAnalytics({
         <View style={styles.heading}>
           <AppText variant="sectionTitle" color={theme.textPrimary}>Разница</AppText>
           <AppText variant="caption" color={theme.textMuted}>Расход между показаниями счётчика</AppText>
-        </View>
-        {selectedChartPoint ? (
-          <View style={styles.selectedValue}>
-            <AppText variant="label" color={theme.textPrimary} numeric>
+          {selectedChartPoint ? (
+            <AppText variant="caption" color={theme.textPrimary} numeric>
+              {selectedChartPoint.estimated ? '≈ ' : ''}
               {formatScaledValue(
                 Math.round(selectedChartPoint.value * 10 ** metric.precision),
                 metric,
               )}
+              {' · '}
+              {selectedChartPoint.label}
             </AppText>
-            <AppText variant="caption" color={theme.textMuted}>{selectedChartPoint.label}</AppText>
-          </View>
-        ) : null}
-      </View>
-
-      <View style={[styles.segmented, { backgroundColor: theme.background }]}>
-        {GRANULARITIES.map((option) => {
-          const selected = granularity === option.id;
-          return (
-            <Pressable
-              key={option.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => changeGranularity(option.id)}
-              style={[
-                styles.segment,
-                selected && { backgroundColor: theme.primary },
-              ]}
-            >
-              <AppText
-                variant="caption"
-                color={selected ? theme.textOnAccent : theme.textSecondary}
-                style={styles.segmentText}
-              >
-                {option.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <View style={styles.periodSelector}>
+          ) : null}
+        </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Предыдущий период"
-          accessibilityState={{ disabled: !canGoBack }}
-          disabled={!canGoBack}
-          hitSlop={8}
-          onPress={() => shiftPeriod(-1)}
-          style={styles.arrow}
+          accessibilityLabel={`Выбрать диапазон дат: ${rangeLabel}`}
+          onPress={() => setPickerOpen(true)}
+          style={[styles.rangeButton, { backgroundColor: theme.surfaceAccent }]}
         >
-          <ChevronLeft color={canGoBack ? theme.textPrimary : theme.textSubtle} size={20} />
-        </Pressable>
-        <AppText variant="label" color={theme.textPrimary} style={styles.periodLabel}>
-          {currentLabel}
-        </AppText>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Следующий период"
-          accessibilityState={{ disabled: !canGoForward }}
-          disabled={!canGoForward}
-          hitSlop={8}
-          onPress={() => shiftPeriod(1)}
-          style={styles.arrow}
-        >
-          <ChevronRight color={canGoForward ? theme.textPrimary : theme.textSubtle} size={20} />
+          <CalendarDays size={15} color={theme.textSecondary} />
+          <AppText variant="caption" color={theme.textPrimary} numberOfLines={1}>
+            {rangeLabel}
+          </AppText>
+          <ChevronDown size={14} color={theme.textSecondary} />
         </Pressable>
       </View>
-
-      <View style={[styles.comparison, { backgroundColor: theme.background }]}>
-        <View style={styles.comparisonColumn}>
-          <AppText variant="micro" color={theme.textMuted}>ВЫБРАННЫЙ ПЕРИОД</AppText>
-          <AppText variant="cardTitle" color={theme.textPrimary} numeric>
-            {currentTotal === null ? 'Нет данных' : formatScaledValue(currentTotal, metric)}
-          </AppText>
-          <AppText variant="caption" color={theme.textMuted}>{currentLabel}</AppText>
-        </View>
-        <View style={[styles.comparisonDivider, { backgroundColor: theme.border }]} />
-        <View style={styles.comparisonColumn}>
-          <AppText variant="micro" color={theme.textMuted}>ПРЕДЫДУЩИЙ</AppText>
-          <AppText variant="cardTitle" color={theme.textPrimary} numeric>
-            {previousTotal === null ? 'Нет данных' : formatScaledValue(previousTotal, metric)}
-          </AppText>
-          <AppText variant="caption" color={theme.textMuted}>{previousLabel}</AppText>
-        </View>
-      </View>
-
-      {currentTotal !== null && previousTotal !== null ? (
-        <ComparisonText
-          current={currentTotal}
-          previous={previousTotal}
-          metric={metric}
-          theme={theme}
-        />
-      ) : (
-        <AppText variant="caption" color={theme.textMuted} style={styles.comparisonHint}>
-          Для сравнения нужны показания в обоих периодах.
-        </AppText>
-      )}
 
       <SmoothAreaChart
         points={chartPoints}
@@ -272,16 +195,104 @@ export function CounterAnalytics({
         onSelectIndex={setSelectedIndex}
         onInteractionChange={onInteractionChange}
       />
-      <AppText variant="micro" color={theme.textMuted} style={styles.note}>
-        Расход считается между соседними показаниями. Разница относится к календарному месяцу даты нового показания; период учёта счётчика на группировку не влияет.
-      </AppText>
+      {chartPoints.some((point) => point.estimated) ? (
+        <AppText variant="micro" color={theme.textMuted} style={styles.note}>
+          Значения с ≈ распределены по времени между замерами.
+        </AppText>
+      ) : null}
       </View>
       )}
+      <DateRangePicker
+        key={`${pickerOpen}-${range.start.toISOString()}-${range.end.toISOString()}`}
+        visible={pickerOpen}
+        value={range}
+        today={today}
+        minimumDate={dateBounds.minimumDate}
+        maximumDate={dateBounds.maximumDate}
+        presets={presets}
+        theme={theme}
+        onChange={applyRange}
+        onClose={() => setPickerOpen(false)}
+      />
     </View>
   );
 }
 
-function ComparisonText({
+function buildDateRangePresets(minimumDate: Date, maximumDate: Date): DateRangePreset[] {
+  const presets: DateRangePreset[] = [];
+  const addPreset = (id: string, label: string, start: Date, end: Date) => {
+    const normalizedStart = startOfDay(start);
+    const normalizedEnd = startOfDay(end);
+    if (normalizedEnd < minimumDate || normalizedStart > maximumDate) return;
+    presets.push({
+      id,
+      label,
+      start: normalizedStart < minimumDate ? minimumDate : normalizedStart,
+      end: normalizedEnd > maximumDate ? maximumDate : normalizedEnd,
+    });
+  };
+
+  for (const days of [7, 30, 90]) {
+    const start = new Date(maximumDate);
+    start.setDate(start.getDate() - (days - 1));
+    addPreset(`last-${days}`, `${days} дней`, start, maximumDate);
+  }
+
+  const currentYearStart = new Date(maximumDate.getFullYear(), 0, 1);
+  addPreset('this-year', 'Этот год', currentYearStart, maximumDate);
+
+  for (let year = maximumDate.getFullYear() - 1; year >= minimumDate.getFullYear(); year -= 1) {
+    addPreset(
+      `year-${year}`,
+      String(year),
+      new Date(year, 0, 1),
+      new Date(year, 11, 31),
+    );
+  }
+
+  addPreset('all-time', 'Всё время', minimumDate, maximumDate);
+  return presets;
+}
+
+function startOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function formatDateRangeLabel(start: Date, end: Date, minimum: Date, maximum: Date) {
+  if (isSameDay(start, minimum) && isSameDay(end, maximum)) return 'Всё время';
+
+  if (
+    start.getFullYear() === end.getFullYear() &&
+    start.getMonth() === 0 &&
+    start.getDate() === 1 &&
+    end.getMonth() === 11 &&
+    end.getDate() === 31
+  ) {
+    return String(start.getFullYear());
+  }
+
+  const dayMonth = (date: Date) => new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+  }).format(date);
+
+  if (isSameDay(start, end)) return dayMonth(start);
+  if (start.getFullYear() === end.getFullYear()) {
+    if (start.getMonth() === end.getMonth()) {
+      return `${start.getDate()}–${end.getDate()} ${new Intl.DateTimeFormat('ru-RU', { month: 'short' }).format(end)}`;
+    }
+    return `${dayMonth(start)}–${dayMonth(end)}`;
+  }
+  return `${dayMonth(start)} ${start.getFullYear()} – ${dayMonth(end)} ${end.getFullYear()}`;
+}
+
+function isSameDay(first: Date, second: Date) {
+  return first.getFullYear() === second.getFullYear()
+    && first.getMonth() === second.getMonth()
+    && first.getDate() === second.getDate();
+}
+
+const styles = StyleSheet.create({
   current,
   previous,
   metric,
@@ -417,55 +428,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 3,
   },
-  segmented: {
-    flexDirection: 'row',
-    borderRadius: 11,
-    padding: 3,
-  },
-  segment: {
-    flex: 1,
-    minHeight: 34,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  segmentText: {
-    textAlign: 'center',
-  },
-  periodSelector: {
+  rangeButton: {
+    maxWidth: '46%',
     minHeight: 36,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  arrow: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
     justifyContent: 'center',
-  },
-  periodLabel: {
-    flex: 1,
-    textAlign: 'center',
-    textTransform: 'capitalize',
-  },
-  comparison: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderRadius: 14,
-    padding: 12,
-    gap: 12,
-  },
-  comparisonColumn: {
-    flex: 1,
-    gap: 4,
-  },
-  comparisonDivider: {
-    width: StyleSheet.hairlineWidth,
-  },
-  comparisonHint: {
-    marginTop: -4,
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 11,
   },
   note: {
     lineHeight: 16,
