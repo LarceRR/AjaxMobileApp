@@ -68,6 +68,45 @@ function formatDelta(value: number, precision: number, unit: string) {
   return unit === '₽' ? `${formatted} ₽` : `${formatted} ${unit}`;
 }
 
+function formatDateInput(date: Date) {
+  if (Number.isNaN(date.getTime())) return '';
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}.${month}.${date.getFullYear()}`;
+}
+
+function parseDateInput(value: string, original?: Date): string | null {
+  const trimmed = value.trim();
+  let year: number;
+  let month: number;
+  let day: number;
+
+  const dotMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(trimmed);
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
+  if (dotMatch) {
+    day = Number(dotMatch[1]);
+    month = Number(dotMatch[2]);
+    year = Number(dotMatch[3]);
+  } else if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else {
+    return null;
+  }
+
+  const base = original && !Number.isNaN(original.getTime()) ? original : new Date();
+  const result = new Date(year, month - 1, day, base.getHours(), base.getMinutes(), base.getSeconds(), 0);
+  if (
+    result.getFullYear() !== year ||
+    result.getMonth() !== month - 1 ||
+    result.getDate() !== day
+  ) {
+    return null;
+  }
+  return result.toISOString();
+}
+
 export function MetricDetailsScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
@@ -185,6 +224,7 @@ export function MetricDetailsScreen() {
   };
 
   const showMetricActions = () => {
+    if (!metric) return;
     Alert.alert(
       'Показатель',
       metric.archivedAt ? 'Это показатель находится в архиве.' : 'Выберите действие.',
@@ -200,7 +240,7 @@ export function MetricDetailsScreen() {
   };
 
   const archiveCurrentMetric = async () => {
-    if (!userId) return;
+    if (!userId || !metric) return;
     try {
       await archiveMetric(db, userId, metric.id);
       void syncNow();
@@ -211,6 +251,7 @@ export function MetricDetailsScreen() {
   };
 
   const confirmDeleteMetric = () => {
+    if (!metric) return;
     Alert.alert(
       'Удалить показатель?',
       'Показатель, все периоды и все записи будут удалены без возможности восстановления.',
@@ -226,7 +267,7 @@ export function MetricDetailsScreen() {
   };
 
   const removeMetric = async () => {
-    if (!userId) return;
+    if (!userId || !metric) return;
     try {
       await deleteMetric(db, userId, metric.id);
       void syncNow();
@@ -459,7 +500,7 @@ export function MetricDetailsScreen() {
             ) : null}
             {activePeriod?.meterSerialNumber ? (
               <DetailLine icon={Gauge} label="Счётчик" value={activePeriod.meterSerialNumber ?? ''} theme={theme} />
-            ) : null}
+            ) : null}up
           </View>
         ) : null}
 
@@ -619,9 +660,9 @@ export function MetricDetailsScreen() {
           mode={metric.mode}
           unit={metric.unit}
           onClose={() => setEntryOpen(false)}
-          onSave={async (value, note, direction, categoryId) => {
+          onSave={async (value, occurredAt, note, direction, categoryId) => {
             if (!userId) throw new Error('Войдите в аккаунт, чтобы добавить запись.');
-            await createMetricEntry(db, userId, { metricId: metric.id, value, note, direction, categoryId });
+            await createMetricEntry(db, userId, { metricId: metric.id, value, occurredAt, note, direction, categoryId });
             void syncNow();
             setEntryOpen(false);
             await refresh();
@@ -660,11 +701,11 @@ export function MetricDetailsScreen() {
           precision={metric.precision}
           unit={metric.unit}
           onClose={() => setEditingEntry(null)}
-          onSave={async (value, note, direction, categoryId) => {
+          onSave={async (value, occurredAt, note, direction, categoryId) => {
             if (!userId) throw new Error('Войдите в аккаунт, чтобы изменить запись.');
             await updateMetricEntry(db, userId, metric.id, editingEntry.id, {
               value,
-              occurredAt: editingEntry.occurredAt,
+              occurredAt,
               note,
               direction: metric.mode === 'event' ? direction : undefined,
               categoryId,
@@ -729,9 +770,10 @@ function EntryModal({
   mode: 'counter' | 'event' | 'measurement';
   unit: string;
   onClose: () => void;
-  onSave: (value: string, note: string, direction: MetricDirection, categoryId: string) => Promise<void>;
+  onSave: (value: string, occurredAt: string, note: string, direction: MetricDirection, categoryId: string) => Promise<void>;
 }) {
   const [value, setValue] = useState('');
+  const [date, setDate] = useState(formatDateInput(new Date()));
   const [note, setNote] = useState('');
   const [direction, setDirection] = useState<MetricDirection>('expense');
   const [categoryId, setCategoryId] = useState('Продукты');
@@ -743,11 +785,17 @@ function EntryModal({
       setError('Укажи значение записи.');
       return;
     }
+    const occurredAt = parseDateInput(date);
+    if (!occurredAt) {
+      setError('Укажи дату в формате ДД.ММ.ГГГГ.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await onSave(value, note, direction, categoryId);
+      await onSave(value, occurredAt, note, direction, categoryId);
       setValue('');
+      setDate(formatDateInput(new Date()));
       setNote('');
       setCategoryId('Продукты');
     } catch (err) {
@@ -776,6 +824,15 @@ function EntryModal({
             </View>
           </View>
           <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <AppText variant="label" color={theme.textSecondary}>Дата записи</AppText>
+            <TextInput
+              value={date}
+              onChangeText={setDate}
+              placeholder="ДД.ММ.ГГГГ"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="numbers-and-punctuation"
+              style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
             {mode === 'event' ? (
               <View style={styles.directionRow}>
                 {(['expense', 'income'] as const).map((item) => {
@@ -938,11 +995,12 @@ function EditEntryModal({
   precision: number;
   unit: string;
   onClose: () => void;
-  onSave: (value: string, note: string, direction: MetricDirection, categoryId: string) => Promise<void>;
+  onSave: (value: string, occurredAt: string, note: string, direction: MetricDirection, categoryId: string) => Promise<void>;
 }) {
   const [value, setValue] = useState(
     (initialEntry.valueScaled / 10 ** precision).toFixed(precision).replace('.', ','),
   );
+  const [date, setDate] = useState(formatDateInput(new Date(initialEntry.occurredAt)));
   const [note, setNote] = useState(initialEntry.note ?? '');
   const [direction, setDirection] = useState<MetricDirection>(initialEntry.direction ?? 'expense');
   const [categoryId, setCategoryId] = useState(initialEntry.categoryId ?? '');
@@ -954,10 +1012,15 @@ function EditEntryModal({
       setError('Укажи значение записи.');
       return;
     }
+    const occurredAt = parseDateInput(date, new Date(initialEntry.occurredAt));
+    if (!occurredAt) {
+      setError('Укажи дату в формате ДД.ММ.ГГГГ.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await onSave(value, note, direction, categoryId);
+      await onSave(value, occurredAt, note, direction, categoryId);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Не удалось изменить запись.');
     } finally {
@@ -982,6 +1045,15 @@ function EditEntryModal({
             </View>
           </View>
           <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <AppText variant="label" color={theme.textSecondary}>Дата записи</AppText>
+            <TextInput
+              value={date}
+              onChangeText={setDate}
+              placeholder="ДД.ММ.ГГГГ"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="numbers-and-punctuation"
+              style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
             {mode === 'event' ? (
               <>
                 <View style={styles.directionRow}>

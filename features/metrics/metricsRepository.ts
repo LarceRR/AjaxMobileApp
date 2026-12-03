@@ -825,15 +825,25 @@ export async function createMetricEntry(
     throw new Error('Для счётчика и денежной операции значение не может быть отрицательным.');
   }
   if (metric.mode === 'counter') {
-    const previous = await db.getFirstAsync<{ value_scaled: number }>(
-      `SELECT value_scaled FROM metric_entries
-       WHERE period_id = ? AND owner_user_id = ? AND kind != 'closing'
-       ORDER BY occurred_at DESC, created_at DESC LIMIT 1`,
-      period.id,
+    const occurredAt = input.occurredAt ?? new Date().toISOString();
+    const instant = new Date(occurredAt).getTime();
+    if (!Number.isFinite(instant)) throw new Error('Укажите корректную дату записи.');
+    const rows = await db.getAllAsync<{ value_scaled: number; occurred_at: string; created_at: string }>(
+      `SELECT value_scaled, occurred_at, created_at
+       FROM metric_entries
+       WHERE metric_id = ? AND owner_user_id = ?
+       ORDER BY occurred_at ASC, created_at ASC`,
+      input.metricId,
       userId,
     );
+    const previousRows = rows.filter((row) => new Date(row.occurred_at).getTime() <= instant);
+    const previous = previousRows[previousRows.length - 1];
+    const next = rows.find((row) => new Date(row.occurred_at).getTime() > instant);
     if (previous && valueScaled < previous.value_scaled) {
       throw new Error('Новое показание меньше предыдущего. Проверь значение или начни новый период, если счётчик заменили или обнулили.');
+    }
+    if (next && valueScaled > next.value_scaled) {
+      throw new Error('Новое показание больше следующего показания. Проверь дату и значение.');
     }
   }
 
@@ -1196,8 +1206,8 @@ export async function updateMetricEntry(
 
   if (metric.mode === 'counter') {
     const rows = await db.getAllAsync<{ value_scaled: number; occurred_at: string; created_at: string }>(
-      "SELECT value_scaled, occurred_at, created_at FROM metric_entries WHERE period_id = ? AND owner_user_id = ? AND id != ? AND kind != 'closing' ORDER BY occurred_at ASC, created_at ASC",
-      current.period_id,
+      'SELECT value_scaled, occurred_at, created_at FROM metric_entries WHERE metric_id = ? AND owner_user_id = ? AND id != ? ORDER BY occurred_at ASC, created_at ASC',
+      metricId,
       userId,
       entryId,
     );

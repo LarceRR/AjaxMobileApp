@@ -72,34 +72,25 @@ export function getLatestCounterDelta(entries: MetricEntry[]) {
 export function getCounterUsageSamples(
   entries: readonly MetricEntry[],
 ): CounterUsageSample[] {
-  const entriesByPeriod = new Map<string, MetricEntry[]>();
-  for (const entry of entries) {
-    const periodEntries = entriesByPeriod.get(entry.periodId) ?? [];
-    periodEntries.push(entry);
-    entriesByPeriod.set(entry.periodId, periodEntries);
-  }
-
   const samples: CounterUsageSample[] = [];
-  for (const periodEntries of entriesByPeriod.values()) {
-    periodEntries.sort(
-      (first, second) =>
-        first.occurredAt.localeCompare(second.occurredAt) ||
-        first.createdAt.localeCompare(second.createdAt),
-    );
+  const periodEntries = [...entries].sort(
+    (first, second) =>
+      first.occurredAt.localeCompare(second.occurredAt) ||
+      first.createdAt.localeCompare(second.createdAt),
+  );
 
-    let previous: MetricEntry | undefined;
-    for (const entry of periodEntries) {
-      if (!previous || entry.kind === 'opening') {
-        previous = entry;
-        continue;
-      }
-
-      const date = new Date(entry.occurredAt);
-      const delta = entry.valueScaled - previous.valueScaled;
+  let previous: MetricEntry | undefined;
+  for (const entry of periodEntries) {
+    if (!previous || entry.kind === 'opening') {
       previous = entry;
-      if (Number.isFinite(date.getTime()) && delta >= 0) {
-        samples.push({ date, valueScaled: delta });
-      }
+      continue;
+    }
+
+    const date = new Date(entry.occurredAt);
+    const delta = entry.valueScaled - previous.valueScaled;
+    previous = entry;
+    if (Number.isFinite(date.getTime()) && delta >= 0) {
+      samples.push({ date, valueScaled: delta });
     }
   }
 

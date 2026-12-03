@@ -73,14 +73,14 @@ export function SmoothAreaChart({
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_event, gestureState) =>
-          Math.abs(gestureState.dx) > 5 &&
+          Math.abs(gestureState.dx) > 8 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderTerminationRequest: () => true,
-        onPanResponderGrant: (event) => {
+        onPanResponderMove: (event) => {
           const index = indexFromLocationX(event.nativeEvent.locationX);
           if (index !== selectedIndex) onSelectIndex(index);
         },
-        onPanResponderMove: (event) => {
+        onPanResponderRelease: (event) => {
           const index = indexFromLocationX(event.nativeEvent.locationX);
           if (index !== selectedIndex) onSelectIndex(index);
         },
@@ -94,6 +94,23 @@ export function SmoothAreaChart({
     <View
       style={styles.frame}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      onTouchEnd={(event) => {
+        const index = indexFromLocationX(event.nativeEvent.locationX);
+        if (index !== selectedIndex) onSelectIndex(index);
+      }}
+      accessibilityRole="adjustable"
+      accessibilityLabel="Интерактивный график"
+      accessibilityActions={[
+        { name: 'increment', label: 'Следующая точка' },
+        { name: 'decrement', label: 'Предыдущая точка' },
+      ]}
+      onAccessibilityAction={(event) => {
+        const next =
+          event.nativeEvent.actionName === 'increment'
+            ? Math.min(selectedIndex + 1, points.length - 1)
+            : Math.max(selectedIndex - 1, 0);
+        if (next !== selectedIndex) onSelectIndex(next);
+      }}
       {...panResponder.panHandlers}
     >
       {points.length === 0 ? (
