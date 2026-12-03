@@ -1,5 +1,5 @@
 import { SplashScreen, Stack } from 'expo-router';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, View } from 'react-native';
 import { SQLiteProvider } from 'expo-sqlite';
 import { migrateMetricsDb } from '../../features/metrics/metricsRepository';
 import { themes } from '../../theme/colors';
@@ -23,12 +23,13 @@ function RootNavigator() {
   const theme = colorScheme === 'dark' ? themes.dark : themes.light;
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: theme.background },
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: theme.background }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.background },
+        }}
+      >
       <Stack.Protected
         guard={isInitializing || isAuthenticated}
         redirectTo="/(auth)/login"
@@ -43,7 +44,8 @@ function RootNavigator() {
       >
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
-    </Stack>
+      </Stack>
+    </View>
   );
 }
 
