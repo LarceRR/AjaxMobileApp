@@ -47,7 +47,6 @@ import {
   formatDate,
   formatScaledValue,
   getLatestCounterDelta,
-  getModeLabel,
   getReasonLabel,
 } from '../../features/metrics/metricsUtils';
 import type {
