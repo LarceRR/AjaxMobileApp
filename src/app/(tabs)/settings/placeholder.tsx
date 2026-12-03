@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, useColorScheme, View } from 'react-native';
 import { AppText } from '../../../../components/Typography';
 import { settingsGroups } from '../../../../components/settings/settingsConfig';
@@ -13,7 +13,9 @@ export default function SettingsPlaceholderScreen() {
     .find((candidate) => candidate.id === settingId);
 
   return (
-    <View style={styles.container}>
+    <>
+      <Stack.Screen options={{ headerTransparent: false }} />
+      <View style={styles.container}>
       <View style={[styles.card, { backgroundColor: theme.surface }]}>
         <AppText variant="sectionTitle" color={theme.textPrimary}>
           {item?.title ?? 'Настройки'}
@@ -27,7 +29,7 @@ export default function SettingsPlaceholderScreen() {
           Раздел пока в разработке
         </AppText>
       </View>
-    </View>
+    </>
   );
 }
 
