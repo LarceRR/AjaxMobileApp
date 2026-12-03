@@ -450,7 +450,7 @@ function RelocationModal({
                 <AppText variant="caption" color={theme.textMuted}>Нет показателей с активным периодом.</AppText>
               ) : activeMetrics.map((metric, index) => {
                 const checked = selectedIds.includes(metric.id);
-                const Icon = ICONS[metric.icon] ?? Gauge;
+                const Icon = getMetricIcon(metric.icon);
                 return (
                   <View key={metric.id}>
                     {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}

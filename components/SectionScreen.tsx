@@ -1,8 +1,9 @@
+import type { PropsWithChildren } from 'react';
 import { Platform, ScrollView, StyleSheet, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { themes } from '../theme/colors';
 
-export function SectionScreen() {
+export function SectionScreen({ children }: PropsWithChildren) {
   const colorScheme = useColorScheme();
   const theme = colorScheme === 'dark' ? themes.dark : themes.light;
   const content = (
@@ -10,7 +11,9 @@ export function SectionScreen() {
       contentInsetAdjustmentBehavior={Platform.OS === 'ios' ? 'automatic' : 'never'}
       style={[styles.scroll, { backgroundColor: theme.background }]}
       contentContainerStyle={styles.content}
-    />
+    >
+      {children}
+    </ScrollView>
   );
 
   if (Platform.OS === 'ios') return content;
