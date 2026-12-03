@@ -131,6 +131,14 @@ export default function SettingsScreen() {
     </Animated.Text>
   );
 
+  function toggleSearch() {
+    scrollOriginCaptured.current = false;
+    setScrollOriginY(0);
+    scrollY.setValue(0);
+    setSearchOpen((open) => !open);
+    setQuery('');
+  }
+
   const screenOptions = {
     title: displayName,
     headerLargeTitleEnabled: false,
@@ -138,30 +146,29 @@ export default function SettingsScreen() {
       Platform.OS === 'ios'
         ? headerTitle
         : undefined,
-    headerRight: () => (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          searchOpen ? 'Закрыть поиск настроек' : 'Поиск настроек'
-        }
-        accessibilityState={{ expanded: searchOpen }}
-        onPress={() => {
-          scrollOriginCaptured.current = false;
-          setScrollOriginY(0);
-          scrollY.setValue(0);
-          setSearchOpen((open) => !open);
-          setQuery('');
-        }}
-        hitSlop={10}
-        style={styles.headerAction}
-      >
-        {searchOpen ? (
-          <X color={theme.primary} size={22} />
-        ) : (
-          <Search color={theme.primary} size={22} />
-        )}
-      </Pressable>
-    ),
+    // Android keeps a React Native action. iOS uses the native toolbar
+    // button below so the system can render its circular Liquid Glass shape.
+    headerRight:
+      Platform.OS === 'android'
+        ? () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                searchOpen ? 'Закрыть поиск настроек' : 'Поиск настроек'
+              }
+              accessibilityState={{ expanded: searchOpen }}
+              onPress={toggleSearch}
+              hitSlop={10}
+              style={styles.headerAction}
+            >
+              {searchOpen ? (
+                <X color={theme.primary} size={22} />
+              ) : (
+                <Search color={theme.primary} size={22} />
+              )}
+            </Pressable>
+          )
+        : undefined,
   };
 
   const content = searchOpen ? (
@@ -175,6 +182,19 @@ export default function SettingsScreen() {
       showsVerticalScrollIndicator={false}
     >
       <Stack.Screen options={screenOptions} />
+      {Platform.OS === 'ios' ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon={searchOpen ? 'xmark' : 'magnifyingglass'}
+            accessibilityLabel={
+              searchOpen ? 'Закрыть поиск настроек' : 'Поиск настроек'
+            }
+            separateBackground
+            tintColor={theme.primary}
+            onPress={toggleSearch}
+          />
+        </Stack.Toolbar>
+      ) : null}
       <View
         style={[
           styles.searchField,
@@ -244,6 +264,19 @@ export default function SettingsScreen() {
       showsVerticalScrollIndicator={false}
     >
       <Stack.Screen options={screenOptions} />
+      {Platform.OS === 'ios' ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon={searchOpen ? 'xmark' : 'magnifyingglass'}
+            accessibilityLabel={
+              searchOpen ? 'Закрыть поиск настроек' : 'Поиск настроек'
+            }
+            separateBackground
+            tintColor={theme.primary}
+            onPress={toggleSearch}
+          />
+        </Stack.Toolbar>
+      ) : null}
       <View
         style={styles.profileHeader}
         onLayout={(event) => {
