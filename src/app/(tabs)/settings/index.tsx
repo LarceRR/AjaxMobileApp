@@ -1,8 +1,9 @@
 import { Stack, router } from 'expo-router';
 import { Search, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   BackHandler,
   Image,
   Platform,
@@ -12,6 +13,8 @@ import {
   TextInput,
   useColorScheme,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../../../../components/Typography';
@@ -24,6 +27,7 @@ import { useAuth } from '../../../../features/auth/AuthProvider';
 import { themes } from '../../../../theme/colors';
 
 const AVATAR_SIZE = 104;
+const COMPACT_HEADER_FADE_DISTANCE = 32;
 
 export default function SettingsScreen() {
   const colorScheme = useColorScheme();
@@ -32,7 +36,13 @@ export default function SettingsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [scrollOriginY, setScrollOriginY] = useState(0);
+  const [profileHeaderY, setProfileHeaderY] = useState(0);
+  const [profileNameY, setProfileNameY] = useState(0);
+  const scrollOriginCaptured = useRef(false);
+  const scrollY = useRef(new Animated.Value(0)).current;
 
+  const displayName = user?.displayName?.trim() || 'Пользователь';
   const normalizedQuery = query.trim().toLocaleLowerCase('ru');
   const allItems = settingsGroups.flatMap((group) => group.items);
   const searchResults = normalizedQuery
@@ -44,49 +54,68 @@ export default function SettingsScreen() {
       )
     : allItems;
 
-  useEffect(() => {
-    if (!searchOpen || Platform.OS !== 'android') return;
+  const scrollDistance = Animated.subtract(scrollY, scrollOriginY);
+  const profileNameScrollOffset = profileHeaderY + profileNameY;
+  const compactTitleOpacity = scrollDistance.interpolate({
+    inputRange: [
+      profileNameScrollOffset,
+      profileNameScrollOffset + COMPACT_HEADER_FADE_DISTANCE,
+    ],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
 
-    const subscription = BackHandler.addEventListener(
-      'hardwareBackPress',
-      () => {
-        setSearchOpen(false);
-        setQuery('');
-        return true;
-      },
-    );
+  const onMainScroll = useMemo(
+    () =>
+      Animated.event(
+        [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+        {
+          useNativeDriver: true,
+          listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+            if (scrollOriginCaptured.current) return;
 
-    return () => subscription.remove();
-  }, [searchOpen]);
+            scrollOriginCaptured.current = true;
+            setScrollOriginY(event.nativeEvent.contentOffset.y);
+          },
+        },
+      ),
+    [scrollY],
+  );
 
-  async function handleLogout() {
-    if (submitting) return;
-    setSubmitting(true);
-    await logout();
-  }
-
-  function openItem(item: SettingsItem) {
-    if (item.route === '/(tabs)/settings/profile') {
-      router.push('/(tabs)/settings/profile');
-      return;
-    }
-
-    router.push({
-      pathname: '/(tabs)/settings/placeholder',
-      params: item.params,
-    });
-  }
+  const headerTitle = () => (
+    <Animated.Text
+      numberOfLines={1}
+      ellipsizeMode="tail"
+      style={[
+        styles.compactHeaderTitle,
+        {
+          color: theme.textPrimary,
+          opacity: searchOpen ? 1 : compactTitleOpacity,
+        },
+      ]}
+    >
+      {displayName}
+    </Animated.Text>
+  );
 
   const screenOptions = {
-    title: user?.displayName || 'Настройки',
-    headerLargeTitleEnabled: Platform.OS === 'ios',
+    title: displayName,
+    headerLargeTitleEnabled: false,
+    headerTitle:
+      Platform.OS === 'ios'
+        ? headerTitle
+        : undefined,
     headerRight: () => (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
           searchOpen ? 'Закрыть поиск настроек' : 'Поиск настроек'
         }
+        accessibilityState={{ expanded: searchOpen }}
         onPress={() => {
+          scrollOriginCaptured.current = false;
+          setScrollOriginY(0);
+          scrollY.setValue(0);
           setSearchOpen((open) => !open);
           setQuery('');
         }}
@@ -170,17 +199,24 @@ export default function SettingsScreen() {
       )}
     </ScrollView>
   ) : (
-    <ScrollView
+    <Animated.ScrollView
       style={[styles.scroll, { backgroundColor: theme.background }]}
       contentInsetAdjustmentBehavior={
         Platform.OS === 'ios' ? 'automatic' : 'never'
       }
+      onScroll={onMainScroll}
+      scrollEventThrottle={16}
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
       <Stack.Screen options={screenOptions} />
-      <View style={styles.profileHeader}>
+      <View
+        style={styles.profileHeader}
+        onLayout={(event) => {
+          setProfileHeaderY(event.nativeEvent.layout.y);
+        }}
+      >
         <View
           style={[
             styles.avatar,
@@ -194,6 +230,20 @@ export default function SettingsScreen() {
             accessibilityLabel="Аватар пользователя"
           />
         </View>
+
+        {Platform.OS === 'ios' ? (
+          <AppText
+            variant="screenTitle"
+            color={theme.textPrimary}
+            style={styles.profileName}
+            numberOfLines={1}
+            onLayout={(event) => {
+              setProfileNameY(event.nativeEvent.layout.y);
+            }}
+          >
+            {displayName}
+          </AppText>
+        ) : null}
 
         {user?.username ? (
           <AppText
@@ -234,7 +284,7 @@ export default function SettingsScreen() {
           </AppText>
         )}
       </Pressable>
-    </ScrollView>
+    </Animated.ScrollView>
   );
 
   if (Platform.OS === 'ios') return content;
@@ -247,6 +297,24 @@ export default function SettingsScreen() {
       {content}
     </SafeAreaView>
   );
+
+  function openItem(item: SettingsItem) {
+    if (item.route === '/(tabs)/settings/profile') {
+      router.push('/(tabs)/settings/profile');
+      return;
+    }
+
+    router.push({
+      pathname: '/(tabs)/settings/placeholder',
+      params: item.params,
+    });
+  }
+
+  async function handleLogout() {
+    if (submitting) return;
+    setSubmitting(true);
+    await logout();
+  }
 }
 
 const styles = StyleSheet.create({
@@ -257,15 +325,26 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerAction: {
-    minWidth: 40,
-    minHeight: 40,
+    width: 44,
+    height: 44,
+    aspectRatio: 1,
+    flexGrow: 0,
+    flexShrink: 0,
+    padding: 0,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  compactHeaderTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 16,
     paddingBottom: 16,
   },
   searchContent: {
@@ -303,6 +382,10 @@ const styles = StyleSheet.create({
   avatarImage: {
     width: '100%',
     height: '100%',
+  },
+  profileName: {
+    textAlign: 'center',
+    marginBottom: 4,
   },
   username: {
     textAlign: 'center',
