@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { CalendarDays, ChevronDown } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SmoothAreaChart } from '../chart/SmoothAreaChart';
-import type { ChartPoint } from '../chart/types';
 import { DateRangePicker, type DateRange, type DateRangePreset } from '../chart/DateRangePicker';
 import { AppText } from '../Typography';
 import {
@@ -17,7 +16,6 @@ import type { ThemeColors } from '../../theme/colors';
 type Props = {
   metric: Metric;
   entries: readonly MetricEntry[];
-  dynamicPoints: readonly ChartPoint[];
   theme: ThemeColors;
   color: string;
   onInteractionChange?: (active: boolean) => void;
@@ -26,13 +24,10 @@ type Props = {
 export function CounterAnalytics({
   metric,
   entries,
-  dynamicPoints,
   theme,
   color,
   onInteractionChange,
 }: Props) {
-  const [chartType, setChartType] = useState<'dynamic' | 'difference'>('difference');
-  const [selectedDynamicIndex, setSelectedDynamicIndex] = useState(-1);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [selectedRange, setSelectedRange] = useState<DateRange | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -71,9 +66,6 @@ export function CounterAnalytics({
     ? Math.max(0, chartPoints.length - 1)
     : Math.min(selectedIndex, Math.max(chartPoints.length - 1, 0));
   const selectedChartPoint = chartPoints[chartIndex];
-  const dynamicIndex = selectedDynamicIndex < 0
-    ? Math.max(0, dynamicPoints.length - 1)
-    : Math.min(selectedDynamicIndex, Math.max(dynamicPoints.length - 1, 0));
   const rangeLabel = formatDateRangeLabel(
     range.start,
     range.end,
@@ -95,117 +87,49 @@ export function CounterAnalytics({
 
   return (
     <View style={styles.container}>
-      <View style={[styles.modeSegmented, { backgroundColor: theme.surfaceAccent }]}>
-        {([
-          { id: 'dynamic', label: 'Динамика' },
-          { id: 'difference', label: 'Разница' },
-        ] as const).map((option) => {
-          const selected = chartType === option.id;
-          return (
-            <Pressable
-              key={option.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => setChartType(option.id)}
-              style={[
-                styles.modeSegment,
-                selected && { backgroundColor: theme.surface },
-              ]}
-            >
-              <AppText
-                variant="label"
-                color={selected ? theme.textPrimary : theme.textMuted}
-                style={styles.segmentText}
-              >
-                {option.label}
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={styles.header}>
+          <View style={styles.heading}>
+            <AppText variant="sectionTitle" color={theme.textPrimary}>Потребление</AppText>
+            <AppText variant="caption" color={theme.textMuted}>Расход между показаниями счётчика</AppText>
+            {selectedChartPoint ? (
+              <AppText variant="caption" color={theme.textPrimary} numeric>
+                {formatScaledValue(
+                  Math.round(selectedChartPoint.value * 10 ** metric.precision),
+                  metric,
+                )}
+                {' · '}
+                {selectedChartPoint.label}
               </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {chartType === 'dynamic' ? (
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <View style={styles.header}>
-            <View style={styles.heading}>
-              <AppText variant="sectionTitle" color={theme.textPrimary}>Динамика</AppText>
-              <AppText variant="caption" color={theme.textMuted}>Накопительные показания текущего периода</AppText>
-            </View>
-            {dynamicPoints.length ? (
-              <View style={styles.selectedValue}>
-                <AppText variant="label" color={theme.textPrimary} numeric>
-                  {formatScaledValue(
-                    Math.round(
-                      dynamicPoints[
-                        dynamicIndex
-                      ].value * 10 ** metric.precision,
-                    ),
-                    metric,
-                  )}
-                </AppText>
-                <AppText variant="caption" color={theme.textMuted}>
-                  {dynamicPoints[dynamicIndex].label}
-                </AppText>
-              </View>
             ) : null}
           </View>
-          <SmoothAreaChart
-            points={dynamicPoints}
-            color={color}
-            selectedIndex={dynamicIndex}
-            onSelectIndex={setSelectedDynamicIndex}
-            onInteractionChange={onInteractionChange}
-          />
-          <AppText variant="micro" color={theme.textMuted} style={styles.note}>
-            График показывает само показание счётчика, поэтому линия обычно растёт.
-          </AppText>
-        </View>
-      ) : (
-      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-      <View style={styles.header}>
-        <View style={styles.heading}>
-          <AppText variant="sectionTitle" color={theme.textPrimary}>Разница</AppText>
-          <AppText variant="caption" color={theme.textMuted}>Расход между показаниями счётчика</AppText>
-          {selectedChartPoint ? (
-            <AppText variant="caption" color={theme.textPrimary} numeric>
-              {selectedChartPoint.estimated ? '≈ ' : ''}
-              {formatScaledValue(
-                Math.round(selectedChartPoint.value * 10 ** metric.precision),
-                metric,
-              )}
-              {' · '}
-              {selectedChartPoint.label}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Выбрать диапазон дат: ${rangeLabel}`}
+            onPress={() => setPickerOpen(true)}
+            style={[styles.rangeButton, { backgroundColor: theme.surfaceAccent }]}
+          >
+            <CalendarDays size={15} color={theme.textSecondary} />
+            <AppText variant="caption" color={theme.textPrimary} numberOfLines={1}>
+              {rangeLabel}
             </AppText>
-          ) : null}
+            <ChevronDown size={14} color={theme.textSecondary} />
+          </Pressable>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Выбрать диапазон дат: ${rangeLabel}`}
-          onPress={() => setPickerOpen(true)}
-          style={[styles.rangeButton, { backgroundColor: theme.surfaceAccent }]}
-        >
-          <CalendarDays size={15} color={theme.textSecondary} />
-          <AppText variant="caption" color={theme.textPrimary} numberOfLines={1}>
-            {rangeLabel}
-          </AppText>
-          <ChevronDown size={14} color={theme.textSecondary} />
-        </Pressable>
-      </View>
 
-      <SmoothAreaChart
-        points={chartPoints}
-        color={color}
-        selectedIndex={chartIndex}
-        onSelectIndex={setSelectedIndex}
-        onInteractionChange={onInteractionChange}
-      />
-      {chartPoints.some((point) => point.estimated) ? (
-        <AppText variant="micro" color={theme.textMuted} style={styles.note}>
-          Значения с ≈ распределены по времени между замерами.
-        </AppText>
-      ) : null}
+        <SmoothAreaChart
+          points={chartPoints}
+          color={color}
+          selectedIndex={chartIndex}
+          onSelectIndex={setSelectedIndex}
+          onInteractionChange={onInteractionChange}
+        />
+        {chartPoints.length === 0 ? (
+          <AppText variant="micro" color={theme.textMuted} style={styles.note}>
+            Для выбранного диапазона пока недостаточно показаний
+          </AppText>
+        ) : null}
       </View>
-      )}
       <DateRangePicker
         key={`${pickerOpen}-${range.start.toISOString()}-${range.end.toISOString()}`}
         visible={pickerOpen}

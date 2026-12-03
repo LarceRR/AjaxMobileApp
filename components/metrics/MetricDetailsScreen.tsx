@@ -715,7 +715,7 @@ export function MetricDetailsScreen() {
           valuePlaceholder={
             metric.mode === 'counter' && details.entries[0]
               ? formatEntryPlaceholder(details.entries[0].valueScaled, metric.precision)
-              : '0,00'
+              : metric.mode === 'counter' ? formatEntryPlaceholder(0, metric.precision) : '0,00'
           }
           onClose={() => setEntryOpen(false)}
           onSave={async (value, occurredAt, note, direction, categoryId) => {
