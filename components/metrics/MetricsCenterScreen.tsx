@@ -215,8 +215,6 @@ export function MetricsCenterScreen() {
           <View>
             <AppText variant="sectionTitle" color={theme.textPrimary}>Мои показатели</AppText>
             <AppText variant="caption" color={theme.textMuted}>
-              {visibleMetrics.length} {visibleMetrics.length === 1 ? 'элемент' : 'элементов'} · обновляются по мере записей
-              {'\n'}
               {syncState === 'syncing'
                 ? 'Синхронизация…'
                 : syncState === 'offline'
@@ -246,7 +244,7 @@ export function MetricsCenterScreen() {
           </View>
           <Pressable
             accessibilityRole="button"
-            onPress={() => setMoveOpen(true)
+            onPress={() => setMoveOpen(true)}
             disabled={metrics.filter((item) => item.activePeriodId).length === 0}
             style={[styles.textAction, { opacity: metrics.length ? 1 : 0.4 }]}
           >
@@ -324,7 +322,7 @@ export function MetricsCenterScreen() {
             <AppText variant="bodySmall" color={theme.textMuted} style={styles.emptyDescription}>
               {search || filter !== 'all'
                 ? 'Попробуй изменить запрос или фильтр.'
-                : 'Добавь счётчик воды, учёт расходов или измерение температуры. История будет храниться на устройстве.'}
+                : 'Добавь счётчик воды, учёт расходов или измерение температуры.'}
             </AppText>
             {!search && filter === 'all' ? (
               <Pressable
@@ -338,19 +336,6 @@ export function MetricsCenterScreen() {
             ) : null}
           </View>
         )}
-
-        <View style={[styles.infoCard, { backgroundColor: theme.surfaceAccent }]}>
-          <View style={[styles.infoIcon, { backgroundColor: theme.surface }]}>
-            <Activity color={theme.textSecondary} size={18} />
-          </View>
-          <View style={styles.infoCopy}>
-            <AppText variant="label" color={theme.textPrimary}>История не обнуляется</AppText>
-            <AppText variant="caption" color={theme.textSecondary}>
-              При переезде или замене счётчика начни новый период. Предыдущие показания останутся доступны отдельно.
-            </AppText>
-          </View>
-          <ArrowRight color={theme.iconMuted} size={16} />
-        </View>
       </ScrollView>
     );
 

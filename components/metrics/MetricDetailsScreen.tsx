@@ -29,6 +29,7 @@ import {
 import type { LucideIcon } from 'lucide-react-native';
 import { SmoothAreaChart } from '../chart/SmoothAreaChart';
 import type { ChartPoint } from '../chart/types';
+import { CounterAnalytics } from './CounterAnalytics';
 import { themes, type ThemeColors } from '../../theme/colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../Typography';
@@ -379,7 +380,15 @@ export function MetricDetailsScreen() {
           </Pressable>
         </View>
 
-        {trendPoints.length >= 2 && selectedTrend ? (
+        {metric.mode === 'counter' ? (
+          <CounterAnalytics
+            metric={metric}
+            entries={details.entries}
+            dynamicPoints={trendPoints}
+            theme={theme}
+            color={tint}
+          />
+        ) : trendPoints.length >= 2 && selectedTrend ? (
           <View style={[styles.trendCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleBlock}>
@@ -451,7 +460,6 @@ export function MetricDetailsScreen() {
             {activePeriod?.meterSerialNumber ? (
               <DetailLine icon={Gauge} label="Счётчик" value={activePeriod.meterSerialNumber ?? ''} theme={theme} />
             ) : null}
-            <DetailLine icon={Clock3} label="Периодов всего" value={String(metric.periodCount)} theme={theme} />
           </View>
         ) : null}
 
