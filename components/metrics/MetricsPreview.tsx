@@ -18,6 +18,7 @@ import { getMetricSummaries } from '../../features/metrics/metricsRepository';
 import { formatScaledValue, formatRelativeDate } from '../../features/metrics/metricsUtils';
 import type { MetricSummary } from '../../features/metrics/types';
 import { getMetricIcon, getMetricTint } from '../../features/metrics/metricAppearance';
+import { useAuth } from '../../features/auth/AuthProvider';
 
 type MetricsPreviewProps = {
   theme: ThemeColors;
@@ -26,19 +27,25 @@ type MetricsPreviewProps = {
 export function MetricsPreview({ theme }: MetricsPreviewProps) {
   const db = useSQLiteContext();
   const router = useRouter();
+  const { user } = useAuth();
   const [metrics, setMetrics] = useState<MetricSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
+    if (!user) {
+      setMetrics([]);
+      setLoading(false);
+      return;
+    }
     try {
-      const result = await getMetricSummaries(db, { limit: 3 });
+      const result = await getMetricSummaries(db, user.id, { limit: 3 });
       setMetrics(result);
     } catch {
       setMetrics([]);
     } finally {
       setLoading(false);
     }
-  }, [db]);
+  }, [db, user]);
 
   useFocusEffect(
     useCallback(() => {

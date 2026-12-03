@@ -13,7 +13,7 @@ import type {
   StartNewPeriodInput,
 } from './types';
 
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 
 type MetricRow = {
   id: string;
@@ -165,22 +165,22 @@ SELECT
   (
     SELECT e.value_scaled
     FROM metric_entries e
-    WHERE e.metric_id = m.id AND e.period_id = p.id
+    WHERE e.metric_id = m.id AND e.period_id = p.id AND e.owner_user_id = m.owner_user_id
     ORDER BY e.occurred_at DESC, e.created_at DESC
     LIMIT 1
   ) AS latest_value_scaled,
   (
     SELECT e.occurred_at
     FROM metric_entries e
-    WHERE e.metric_id = m.id AND e.period_id = p.id
+    WHERE e.metric_id = m.id AND e.period_id = p.id AND e.owner_user_id = m.owner_user_id
     ORDER BY e.occurred_at DESC, e.created_at DESC
     LIMIT 1
   ) AS latest_entry_at,
-  (SELECT COUNT(*) FROM metric_periods mp WHERE mp.metric_id = m.id) AS period_count,
-  (SELECT COUNT(*) FROM metric_entries me WHERE me.metric_id = m.id) AS entry_count
+  (SELECT COUNT(*) FROM metric_periods mp WHERE mp.metric_id = m.id AND mp.owner_user_id = m.owner_user_id) AS period_count,
+  (SELECT COUNT(*) FROM metric_entries me WHERE me.metric_id = m.id AND me.owner_user_id = m.owner_user_id) AS entry_count
 FROM metrics m
 LEFT JOIN metric_periods p
-  ON p.metric_id = m.id AND p.status = 'active'
+  ON p.metric_id = m.id AND p.owner_user_id = m.owner_user_id AND p.status = 'active'
 `;
 
 export async function migrateMetricsDb(db: SQLiteDatabase) {
@@ -247,15 +247,297 @@ export async function migrateMetricsDb(db: SQLiteDatabase) {
       ON metric_entries(metric_id, period_id, occurred_at DESC);
   `);
 
-  await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION};`);
+  if (currentVersion < 2) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+      ALTER TABLE metrics ADD COLUMN owner_user_id TEXT;
+      ALTER TABLE metrics ADD COLUMN server_revision INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE metrics ADD COLUMN server_sequence INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE metrics ADD COLUMN deleted_at TEXT;
+
+      ALTER TABLE metric_periods ADD COLUMN owner_user_id TEXT;
+      ALTER TABLE metric_periods ADD COLUMN server_revision INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE metric_periods ADD COLUMN server_sequence INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE metric_periods ADD COLUMN deleted_at TEXT;
+
+      ALTER TABLE metric_entries ADD COLUMN owner_user_id TEXT;
+      ALTER TABLE metric_entries ADD COLUMN server_revision INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE metric_entries ADD COLUMN server_sequence INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE metric_entries ADD COLUMN deleted_at TEXT;
+
+      CREATE INDEX IF NOT EXISTS idx_metrics_owner_updated
+        ON metrics(owner_user_id, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_metric_periods_owner_metric
+        ON metric_periods(owner_user_id, metric_id, started_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_metric_entries_owner_history
+        ON metric_entries(owner_user_id, metric_id, period_id, occurred_at DESC);
+
+      CREATE TABLE IF NOT EXISTS metric_sync_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        operation_id TEXT NOT NULL UNIQUE,
+        owner_user_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('metric', 'period', 'entry')),
+        entity_id TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('upsert', 'delete')),
+        base_revision INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending', 'sending', 'conflict', 'rejected', 'resolved')),
+        conflict_json TEXT,
+        last_error TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        payload_json TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_metrics_outbox_pending_entity
+        ON metric_sync_outbox(owner_user_id, entity_type, entity_id)
+        WHERE status = 'pending' AND attempts = 0;
+      CREATE INDEX IF NOT EXISTS idx_metrics_outbox_queue
+        ON metric_sync_outbox(owner_user_id, status, id);
+
+      CREATE TABLE IF NOT EXISTS metric_sync_state (
+        owner_user_id TEXT PRIMARY KEY NOT NULL,
+        pull_cursor INTEGER NOT NULL DEFAULT 0,
+        last_synced_at TEXT,
+        last_error TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS metric_sync_control (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        suppress_outbox INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT OR IGNORE INTO metric_sync_control (id, suppress_outbox) VALUES (1, 0);
+
+      CREATE TRIGGER IF NOT EXISTS trg_metrics_sync_insert
+      AFTER INSERT ON metrics
+      WHEN NEW.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), NEW.owner_user_id, 'metric', NEW.id, 'upsert',
+          NEW.server_revision + (SELECT COUNT(*) FROM metric_sync_outbox
+            WHERE owner_user_id = NEW.owner_user_id AND entity_type = 'metric'
+              AND entity_id = NEW.id AND status IN ('sending', 'pending') AND attempts > 0),
+          'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), json_object(
+            'id', NEW.id, 'name', NEW.name, 'mode', NEW.mode, 'categoryId', NEW.category_id,
+            'unit', NEW.unit, 'precision', NEW.precision, 'icon', NEW.icon, 'color', NEW.color,
+            'aggregation', NEW.aggregation, 'createdAt', NEW.created_at, 'archivedAt', NEW.archived_at
+          )
+        WHERE 1
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'upsert', created_at = excluded.created_at,
+          payload_json = excluded.payload_json, conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metrics_sync_update
+      AFTER UPDATE OF owner_user_id, name, mode, category_id, unit, precision, icon, color, aggregation, archived_at
+      ON metrics
+      WHEN NEW.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), NEW.owner_user_id, 'metric', NEW.id, 'upsert',
+          NEW.server_revision + (SELECT COUNT(*) FROM metric_sync_outbox
+            WHERE owner_user_id = NEW.owner_user_id AND entity_type = 'metric'
+              AND entity_id = NEW.id AND status IN ('sending', 'pending') AND attempts > 0),
+          'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), json_object(
+            'id', NEW.id, 'name', NEW.name, 'mode', NEW.mode, 'categoryId', NEW.category_id,
+            'unit', NEW.unit, 'precision', NEW.precision, 'icon', NEW.icon, 'color', NEW.color,
+            'aggregation', NEW.aggregation, 'createdAt', NEW.created_at, 'archivedAt', NEW.archived_at
+          )
+        WHERE 1
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'upsert', created_at = excluded.created_at,
+          payload_json = excluded.payload_json, conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metrics_cancel_unsent_children
+      BEFORE DELETE ON metrics
+      WHEN OLD.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        UPDATE metric_sync_outbox
+        SET status = 'resolved', last_error = NULL
+        WHERE owner_user_id = OLD.owner_user_id
+          AND status = 'pending'
+          AND attempts = 0
+          AND (
+            (entity_type = 'period' AND entity_id IN (SELECT id FROM metric_periods WHERE metric_id = OLD.id))
+            OR
+            (entity_type = 'entry' AND entity_id IN (SELECT id FROM metric_entries WHERE metric_id = OLD.id))
+          );
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metrics_sync_delete
+      AFTER DELETE ON metrics
+      WHEN OLD.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), OLD.owner_user_id, 'metric', OLD.id, 'delete',
+          OLD.server_revision, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL
+        WHERE 1
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'delete', payload_json = NULL, created_at = excluded.created_at,
+          conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metric_periods_sync_insert
+      AFTER INSERT ON metric_periods
+      WHEN NEW.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), NEW.owner_user_id, 'period', NEW.id, 'upsert',
+          NEW.server_revision + (SELECT COUNT(*) FROM metric_sync_outbox
+            WHERE owner_user_id = NEW.owner_user_id AND entity_type = 'period'
+              AND entity_id = NEW.id AND status IN ('sending', 'pending') AND attempts > 0),
+          'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), json_object(
+            'id', NEW.id, 'metricId', NEW.metric_id, 'title', NEW.title, 'reason', NEW.reason,
+            'status', NEW.status, 'startedAt', NEW.started_at, 'endedAt', NEW.ended_at,
+            'locationLabel', NEW.location_label, 'meterSerialNumber', NEW.meter_serial_number,
+            'transitionGroupId', NEW.transition_group_id, 'note', NEW.note
+          )
+        WHERE 1
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'upsert', created_at = excluded.created_at,
+          payload_json = excluded.payload_json, conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metric_periods_sync_update
+      AFTER UPDATE OF owner_user_id, metric_id, title, reason, status, started_at, ended_at,
+        location_label, meter_serial_number, transition_group_id, note
+      ON metric_periods
+      WHEN NEW.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), NEW.owner_user_id, 'period', NEW.id, 'upsert',
+          NEW.server_revision + (SELECT COUNT(*) FROM metric_sync_outbox
+            WHERE owner_user_id = NEW.owner_user_id AND entity_type = 'period'
+              AND entity_id = NEW.id AND status IN ('sending', 'pending') AND attempts > 0),
+          'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), json_object(
+            'id', NEW.id, 'metricId', NEW.metric_id, 'title', NEW.title, 'reason', NEW.reason,
+            'status', NEW.status, 'startedAt', NEW.started_at, 'endedAt', NEW.ended_at,
+            'locationLabel', NEW.location_label, 'meterSerialNumber', NEW.meter_serial_number,
+            'transitionGroupId', NEW.transition_group_id, 'note', NEW.note
+          )
+        WHERE 1
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'upsert', created_at = excluded.created_at,
+          payload_json = excluded.payload_json, conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metric_periods_cancel_unsent_entries
+      BEFORE DELETE ON metric_periods
+      WHEN OLD.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        UPDATE metric_sync_outbox
+        SET status = 'resolved', last_error = NULL
+        WHERE owner_user_id = OLD.owner_user_id
+          AND entity_type = 'entry'
+          AND status = 'pending'
+          AND attempts = 0
+          AND entity_id IN (SELECT id FROM metric_entries WHERE period_id = OLD.id);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metric_periods_sync_delete
+      AFTER DELETE ON metric_periods
+      WHEN OLD.owner_user_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM metrics WHERE id = OLD.metric_id)
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), OLD.owner_user_id, 'period', OLD.id, 'delete',
+          OLD.server_revision, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL
+        WHERE EXISTS (SELECT 1 FROM metrics WHERE id = OLD.metric_id)
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'delete', payload_json = NULL, created_at = excluded.created_at,
+          conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metric_entries_sync_insert
+      AFTER INSERT ON metric_entries
+      WHEN NEW.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), NEW.owner_user_id, 'entry', NEW.id, 'upsert',
+          NEW.server_revision + (SELECT COUNT(*) FROM metric_sync_outbox
+            WHERE owner_user_id = NEW.owner_user_id AND entity_type = 'entry'
+              AND entity_id = NEW.id AND status IN ('sending', 'pending') AND attempts > 0),
+          'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), json_object(
+            'id', NEW.id, 'metricId', NEW.metric_id, 'periodId', NEW.period_id,
+            'valueScaled', NEW.value_scaled, 'occurredAt', NEW.occurred_at, 'note', NEW.note,
+            'categoryId', NEW.category_id, 'direction', NEW.direction, 'kind', NEW.kind,
+            'createdAt', NEW.created_at
+          )
+        WHERE 1
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'upsert', created_at = excluded.created_at,
+          payload_json = excluded.payload_json, conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metric_entries_sync_update
+      AFTER UPDATE OF owner_user_id, metric_id, period_id, value_scaled, occurred_at,
+        note, category_id, direction, kind
+      ON metric_entries
+      WHEN NEW.owner_user_id IS NOT NULL
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), NEW.owner_user_id, 'entry', NEW.id, 'upsert',
+          NEW.server_revision + (SELECT COUNT(*) FROM metric_sync_outbox
+            WHERE owner_user_id = NEW.owner_user_id AND entity_type = 'entry'
+              AND entity_id = NEW.id AND status IN ('sending', 'pending') AND attempts > 0),
+          'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), json_object(
+            'id', NEW.id, 'metricId', NEW.metric_id, 'periodId', NEW.period_id,
+            'valueScaled', NEW.value_scaled, 'occurredAt', NEW.occurred_at, 'note', NEW.note,
+            'categoryId', NEW.category_id, 'direction', NEW.direction, 'kind', NEW.kind,
+            'createdAt', NEW.created_at
+          )
+        WHERE 1
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'upsert', created_at = excluded.created_at,
+          payload_json = excluded.payload_json, conflict_json = NULL, last_error = NULL;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_metric_entries_sync_delete
+      AFTER DELETE ON metric_entries
+      WHEN OLD.owner_user_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM metric_periods WHERE id = OLD.period_id)
+        AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+      BEGIN
+        INSERT INTO metric_sync_outbox
+          (operation_id, owner_user_id, entity_type, entity_id, action, base_revision, status, created_at, payload_json)
+        SELECT lower(hex(randomblob(16))), OLD.owner_user_id, 'entry', OLD.id, 'delete',
+          OLD.server_revision, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL
+        WHERE EXISTS (SELECT 1 FROM metric_periods WHERE id = OLD.period_id)
+        ON CONFLICT(owner_user_id, entity_type, entity_id) WHERE status = 'pending' AND attempts = 0
+        DO UPDATE SET action = 'delete', payload_json = NULL, created_at = excluded.created_at,
+          conflict_json = NULL, last_error = NULL;
+      END;
+    `);
+      await db.execAsync('PRAGMA user_version = 2;');
+    });
+  }
 }
 
 export async function getMetricSummaries(
   db: SQLiteDatabase,
+  userId: string,
   options?: { search?: string; mode?: string; limit?: number; includeArchived?: boolean },
 ): Promise<MetricSummary[]> {
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ['m.owner_user_id = ?'];
+  const params: (string | number)[] = [userId];
 
   if (!options?.includeArchived) clauses.push('m.archived_at IS NULL');
   if (options?.mode && options.mode !== 'all') {
@@ -279,32 +561,37 @@ export async function getMetricSummaries(
 
 export async function getMetricDetails(
   db: SQLiteDatabase,
+  userId: string,
   metricId: string,
 ): Promise<MetricDetails | null> {
   const row = await db.getFirstAsync<MetricRow>(
-    `${SUMMARY_SELECT} WHERE m.id = ? LIMIT 1`,
+    `${SUMMARY_SELECT} WHERE m.id = ? AND m.owner_user_id = ? LIMIT 1`,
     metricId,
+    userId,
   );
   if (!row) return null;
 
   const periods = await db.getAllAsync<PeriodRow>(
-    'SELECT * FROM metric_periods WHERE metric_id = ? ORDER BY started_at DESC',
+    'SELECT * FROM metric_periods WHERE metric_id = ? AND owner_user_id = ? ORDER BY started_at DESC',
     metricId,
+    userId,
   );
   const entries = await db.getAllAsync<EntryRow>(
     `SELECT * FROM metric_entries
-     WHERE metric_id = ? AND (
+     WHERE metric_id = ? AND owner_user_id = ? AND (
        kind IN ('opening', 'closing')
        OR id IN (
          SELECT id FROM metric_entries
-         WHERE metric_id = ? AND kind = 'regular'
+         WHERE metric_id = ? AND owner_user_id = ? AND kind = 'regular'
          ORDER BY occurred_at DESC, created_at DESC
          LIMIT 200
        )
      )
      ORDER BY occurred_at DESC, created_at DESC`,
     metricId,
+    userId,
     metricId,
+    userId,
   );
 
   let eventStats: MetricEventSummary | null = null;
@@ -322,8 +609,9 @@ export async function getMetricDetails(
          COALESCE(SUM(CASE WHEN direction = 'income' THEN value_scaled ELSE 0 END), 0) AS income,
          COUNT(*) AS count
        FROM metric_entries
-       WHERE metric_id = ? AND period_id = ? AND occurred_at >= ? AND occurred_at < ?`,
+       WHERE metric_id = ? AND owner_user_id = ? AND period_id = ? AND occurred_at >= ? AND occurred_at < ?`,
       metricId,
+      userId,
       row.active_period_id,
       monthStart,
       nextMonthStart,
@@ -331,12 +619,13 @@ export async function getMetricDetails(
     const categories = await db.getAllAsync<{ name: string; value: number }>(
       `SELECT COALESCE(category_id, 'Без категории') AS name, SUM(value_scaled) AS value
        FROM metric_entries
-       WHERE metric_id = ? AND period_id = ? AND occurred_at >= ? AND occurred_at < ?
+       WHERE metric_id = ? AND owner_user_id = ? AND period_id = ? AND occurred_at >= ? AND occurred_at < ?
          AND (direction IS NULL OR direction != 'income')
        GROUP BY COALESCE(category_id, 'Без категории')
        ORDER BY value DESC
        LIMIT 4`,
       metricId,
+      userId,
       row.active_period_id,
       monthStart,
       nextMonthStart,
@@ -362,6 +651,7 @@ export async function getMetricDetails(
 
 export async function createMetric(
   db: SQLiteDatabase,
+  userId: string,
   input: CreateMetricInput,
 ): Promise<string> {
   const name = input.name.trim();
@@ -381,8 +671,8 @@ export async function createMetric(
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO metrics
-       (id, name, mode, category_id, unit, precision, icon, color, aggregation, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, name, mode, category_id, unit, precision, icon, color, aggregation, created_at, updated_at, owner_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       name,
       input.mode,
@@ -394,23 +684,26 @@ export async function createMetric(
       input.mode === 'event' ? 'sum' : input.mode === 'counter' ? 'latest' : 'average',
       now,
       now,
+      userId,
     );
 
     await db.runAsync(
       `INSERT INTO metric_periods
-       (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number)
-       VALUES (?, ?, ?, 'initial', 'active', ?, ?, ?)`,
+       (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number, owner_user_id)
+       VALUES (?, ?, ?, 'initial', 'active', ?, ?, ?, ?)`,
       periodId,
       id,
       'Период 1',
       now,
       input.locationLabel?.trim() || null,
       input.meterSerialNumber?.trim() || null,
+      userId,
     );
 
     if (openingValue !== null) {
       await insertEntry(db, {
         id: createId(),
+        ownerUserId: userId,
         metricId: id,
         periodId,
         valueScaled: openingValue,
@@ -430,6 +723,7 @@ async function insertEntry(
   db: SQLiteDatabase,
   entry: {
     id: string;
+    ownerUserId: string;
     metricId: string;
     periodId: string;
     valueScaled: number;
@@ -443,8 +737,8 @@ async function insertEntry(
   const now = new Date().toISOString();
   await db.runAsync(
     `INSERT INTO metric_entries
-     (id, metric_id, period_id, value_scaled, occurred_at, note, category_id, direction, kind, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, metric_id, period_id, value_scaled, occurred_at, note, category_id, direction, kind, created_at, updated_at, owner_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     entry.id,
     entry.metricId,
     entry.periodId,
@@ -456,27 +750,30 @@ async function insertEntry(
     entry.kind,
     now,
     now,
+    entry.ownerUserId,
   );
 }
 
 export async function createMetricEntry(
   db: SQLiteDatabase,
+  userId: string,
   input: CreateEntryInput,
 ): Promise<void> {
   const metric = await db.getFirstAsync<{
     mode: Metric['mode'];
     precision: number;
     updated_at: string;
-  }>('SELECT mode, precision, updated_at FROM metrics WHERE id = ? AND archived_at IS NULL', input.metricId);
+  }>('SELECT mode, precision, updated_at FROM metrics WHERE id = ? AND owner_user_id = ? AND archived_at IS NULL', input.metricId, userId);
   if (!metric) throw new Error('Показатель не найден или находится в архиве.');
 
   const period = await db.getFirstAsync<{ id: string; entry_count: number }>(
     `SELECT id,
-       (SELECT COUNT(*) FROM metric_entries e WHERE e.period_id = metric_periods.id) AS entry_count
+       (SELECT COUNT(*) FROM metric_entries e WHERE e.period_id = metric_periods.id AND e.owner_user_id = metric_periods.owner_user_id) AS entry_count
      FROM metric_periods
-     WHERE metric_id = ? AND status = 'active'
+     WHERE metric_id = ? AND owner_user_id = ? AND status = 'active'
      ORDER BY started_at DESC LIMIT 1`,
     input.metricId,
+    userId,
   );
   if (!period) throw new Error('У показателя нет активного периода. Создайте новый период.');
 
@@ -488,9 +785,10 @@ export async function createMetricEntry(
   if (metric.mode === 'counter') {
     const previous = await db.getFirstAsync<{ value_scaled: number }>(
       `SELECT value_scaled FROM metric_entries
-       WHERE period_id = ? AND kind != 'closing'
+       WHERE period_id = ? AND owner_user_id = ? AND kind != 'closing'
        ORDER BY occurred_at DESC, created_at DESC LIMIT 1`,
       period.id,
+      userId,
     );
     if (previous && valueScaled < previous.value_scaled) {
       throw new Error('Новое показание меньше предыдущего. Проверь значение или начни новый период, если счётчик заменили или обнулили.');
@@ -501,6 +799,7 @@ export async function createMetricEntry(
   await db.withTransactionAsync(async () => {
     await insertEntry(db, {
       id: createId(),
+      ownerUserId: userId,
       metricId: input.metricId,
       periodId: period.id,
       valueScaled,
@@ -511,15 +810,17 @@ export async function createMetricEntry(
       categoryId: input.categoryId?.trim() || null,
     });
     await db.runAsync(
-      'UPDATE metrics SET updated_at = ? WHERE id = ?',
+      'UPDATE metrics SET updated_at = ? WHERE id = ? AND owner_user_id = ?',
       now,
       input.metricId,
+      userId,
     );
   });
 }
 
 export async function startNewMetricPeriod(
   db: SQLiteDatabase,
+  userId: string,
   input: StartNewPeriodInput,
 ): Promise<void> {
   const metric = await db.getFirstAsync<{
@@ -527,8 +828,9 @@ export async function startNewMetricPeriod(
     precision: number;
     mode: Metric['mode'];
   }>(
-    'SELECT id, precision, mode FROM metrics WHERE id = ? AND archived_at IS NULL',
+    'SELECT id, precision, mode FROM metrics WHERE id = ? AND owner_user_id = ? AND archived_at IS NULL',
     input.metricId,
+    userId,
   );
   if (!metric) throw new Error('Показатель не найден.');
 
@@ -544,17 +846,19 @@ export async function startNewMetricPeriod(
   await db.withTransactionAsync(async () => {
     const currentPeriod = await db.getFirstAsync<{ id: string; title: string }>(
       `SELECT id, title FROM metric_periods
-       WHERE metric_id = ? AND status = 'active'
+       WHERE metric_id = ? AND owner_user_id = ? AND status = 'active'
        LIMIT 1`,
       input.metricId,
+      userId,
     );
     if (!currentPeriod) throw new Error('Нет активного периода для завершения.');
     if (metric.mode === 'counter' && closingValue !== null) {
       const previous = await db.getFirstAsync<{ value_scaled: number }>(
         `SELECT value_scaled FROM metric_entries
-         WHERE period_id = ? AND kind != 'closing'
+         WHERE period_id = ? AND owner_user_id = ? AND kind != 'closing'
          ORDER BY occurred_at DESC, created_at DESC LIMIT 1`,
         currentPeriod.id,
+        userId,
       );
       if (previous && closingValue < previous.value_scaled) {
         throw new Error('Финальное показание меньше предыдущего. Проверь значение или оставь поле пустым.');
@@ -564,6 +868,7 @@ export async function startNewMetricPeriod(
     if (closingValue !== null) {
       await insertEntry(db, {
         id: createId(),
+        ownerUserId: userId,
         metricId: metric.id,
         periodId: currentPeriod.id,
         valueScaled: closingValue,
@@ -577,22 +882,24 @@ export async function startNewMetricPeriod(
     await db.runAsync(
       `UPDATE metric_periods
        SET status = 'closed', ended_at = ?, note = COALESCE(note, ?)
-       WHERE id = ? AND status = 'active'`,
+       WHERE id = ? AND owner_user_id = ? AND status = 'active'`,
       now,
       input.note?.trim() || null,
       currentPeriod.id,
+      userId,
     );
 
     const countRow = await db.getFirstAsync<{ total: number }>(
-      'SELECT COUNT(*) AS total FROM metric_periods WHERE metric_id = ?',
+      'SELECT COUNT(*) AS total FROM metric_periods WHERE metric_id = ? AND owner_user_id = ?',
       input.metricId,
+      userId,
     );
     const periodNumber = (countRow?.total ?? 1) + 1;
 
     await db.runAsync(
       `INSERT INTO metric_periods
-       (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number, note)
-       VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+       (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number, note, owner_user_id)
+       VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
       nextPeriodId,
       metric.id,
       `Период ${periodNumber}`,
@@ -601,11 +908,13 @@ export async function startNewMetricPeriod(
       input.locationLabel?.trim() || null,
       input.meterSerialNumber?.trim() || null,
       input.note?.trim() || null,
+      userId,
     );
 
     if (openingValue !== null) {
       await insertEntry(db, {
         id: createId(),
+        ownerUserId: userId,
         metricId: metric.id,
         periodId: nextPeriodId,
         valueScaled: openingValue,
@@ -617,15 +926,17 @@ export async function startNewMetricPeriod(
     }
 
     await db.runAsync(
-      'UPDATE metrics SET updated_at = ? WHERE id = ?',
+      'UPDATE metrics SET updated_at = ? WHERE id = ? AND owner_user_id = ?',
       now,
       metric.id,
+      userId,
     );
   });
 }
 
 export async function startGroupMetricPeriod(
   db: SQLiteDatabase,
+  userId: string,
   input: StartGroupPeriodInput,
 ): Promise<void> {
   const metricIds = [...new Set(input.metricIds)];
@@ -636,16 +947,18 @@ export async function startGroupMetricPeriod(
   await db.withTransactionAsync(async () => {
     for (const metricId of metricIds) {
       const metric = await db.getFirstAsync<{ id: string; precision: number; mode: Metric['mode'] }>(
-        'SELECT id, precision, mode FROM metrics WHERE id = ? AND archived_at IS NULL',
+        'SELECT id, precision, mode FROM metrics WHERE id = ? AND owner_user_id = ? AND archived_at IS NULL',
         metricId,
+        userId,
       );
       if (!metric) continue;
 
       const currentPeriod = await db.getFirstAsync<{ id: string }>(
         `SELECT id FROM metric_periods
-         WHERE metric_id = ? AND status = 'active'
+         WHERE metric_id = ? AND owner_user_id = ? AND status = 'active'
          LIMIT 1`,
         metricId,
+        userId,
       );
       if (!currentPeriod) continue;
 
@@ -658,9 +971,10 @@ export async function startGroupMetricPeriod(
       if (metric.mode === 'counter' && closingValue !== null) {
         const previous = await db.getFirstAsync<{ value_scaled: number }>(
           `SELECT value_scaled FROM metric_entries
-           WHERE period_id = ? AND kind != 'closing'
+           WHERE period_id = ? AND owner_user_id = ? AND kind != 'closing'
            ORDER BY occurred_at DESC, created_at DESC LIMIT 1`,
           currentPeriod.id,
+          userId,
         );
         if (previous && closingValue < previous.value_scaled) {
           throw new Error('Финальное показание меньше предыдущего. Проверь значение или оставь поле пустым.');
@@ -669,6 +983,7 @@ export async function startGroupMetricPeriod(
       if (closingValue !== null) {
         await insertEntry(db, {
           id: createId(),
+          ownerUserId: userId,
           metricId,
           periodId: currentPeriod.id,
           valueScaled: closingValue,
@@ -682,22 +997,24 @@ export async function startGroupMetricPeriod(
       await db.runAsync(
         `UPDATE metric_periods
          SET status = 'closed', ended_at = ?, note = COALESCE(note, ?)
-         WHERE id = ? AND status = 'active'`,
+         WHERE id = ? AND owner_user_id = ? AND status = 'active'`,
         now,
         input.note?.trim() || 'Переезд',
         currentPeriod.id,
+        userId,
       );
 
       const countRow = await db.getFirstAsync<{ total: number }>(
-        'SELECT COUNT(*) AS total FROM metric_periods WHERE metric_id = ?',
+        'SELECT COUNT(*) AS total FROM metric_periods WHERE metric_id = ? AND owner_user_id = ?',
         metricId,
+        userId,
       );
       const nextPeriodId = createId();
 
       await db.runAsync(
         `INSERT INTO metric_periods
-         (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number, transition_group_id, note)
-         VALUES (?, ?, ?, 'relocation', 'active', ?, ?, ?, ?, ?)`,
+         (id, metric_id, title, reason, status, started_at, location_label, meter_serial_number, transition_group_id, note, owner_user_id)
+         VALUES (?, ?, ?, 'relocation', 'active', ?, ?, ?, ?, ?, ?)`,
         nextPeriodId,
         metricId,
         `Период ${(countRow?.total ?? 1) + 1}`,
@@ -706,11 +1023,13 @@ export async function startGroupMetricPeriod(
         input.meterSerialNumbers?.[metricId]?.trim() || null,
         groupId,
         input.note?.trim() || 'Новый период после переезда',
+        userId,
       );
 
       if (openingValue !== null) {
         await insertEntry(db, {
           id: createId(),
+          ownerUserId: userId,
           metricId,
           periodId: nextPeriodId,
           valueScaled: openingValue,
@@ -721,13 +1040,14 @@ export async function startGroupMetricPeriod(
         });
       }
 
-      await db.runAsync('UPDATE metrics SET updated_at = ? WHERE id = ?', now, metricId);
+      await db.runAsync('UPDATE metrics SET updated_at = ? WHERE id = ? AND owner_user_id = ?', now, metricId, userId);
     }
   });
 }
 
 export async function deleteMetricEntry(
   db: SQLiteDatabase,
+  userId: string,
   metricId: string,
   entryId: string,
 ): Promise<void> {
@@ -735,9 +1055,10 @@ export async function deleteMetricEntry(
 
   await db.withTransactionAsync(async () => {
     const result = await db.runAsync(
-      'DELETE FROM metric_entries WHERE id = ? AND metric_id = ?',
+      'DELETE FROM metric_entries WHERE id = ? AND metric_id = ? AND owner_user_id = ?',
       entryId,
       metricId,
+      userId,
     );
 
     if (result.changes === 0) {
@@ -745,19 +1066,161 @@ export async function deleteMetricEntry(
     }
 
     await db.runAsync(
-      'UPDATE metrics SET updated_at = ? WHERE id = ?',
+      'UPDATE metrics SET updated_at = ? WHERE id = ? AND owner_user_id = ?',
       now,
       metricId,
+      userId,
     );
   });
 }
 
-export async function archiveMetric(db: SQLiteDatabase, metricId: string) {
+export async function updateMetric(
+  db: SQLiteDatabase,
+  userId: string,
+  metricId: string,
+  input: { name: string; categoryId: string; unit: string; icon: string; color: string },
+): Promise<void> {
+  const name = input.name.trim();
+  const categoryId = input.categoryId.trim();
+  const unit = input.unit.trim();
+  if (!name) throw new Error('Укажите название показателя.');
+  if (!categoryId) throw new Error('Укажите категорию показателя.');
+  if (!unit) throw new Error('Укажите единицу измерения.');
+
+  const now = new Date().toISOString();
+  const result = await db.runAsync(
+    'UPDATE metrics SET name = ?, category_id = ?, unit = ?, icon = ?, color = ?, updated_at = ? WHERE id = ? AND owner_user_id = ? AND archived_at IS NULL',
+    name,
+    categoryId,
+    unit,
+    input.icon,
+    input.color,
+    now,
+    metricId,
+    userId,
+  );
+  if (result.changes === 0) throw new Error('Показатель не найден или уже находится в архиве.');
+}
+
+export async function updateMetricEntry(
+  db: SQLiteDatabase,
+  userId: string,
+  metricId: string,
+  entryId: string,
+  input: {
+    value: string;
+    occurredAt: string;
+    note?: string;
+    categoryId?: string;
+    direction?: 'expense' | 'income';
+  },
+): Promise<void> {
+  const current = await db.getFirstAsync<{
+    value_scaled: number;
+    occurred_at: string;
+    kind: 'opening' | 'regular' | 'closing';
+    period_id: string;
+  }>(
+    'SELECT value_scaled, occurred_at, kind, period_id FROM metric_entries WHERE id = ? AND metric_id = ? AND owner_user_id = ?',
+    entryId,
+    metricId,
+    userId,
+  );
+  if (!current) throw new Error('Запись уже удалена или не найдена.');
+
+  const metric = await db.getFirstAsync<{
+    mode: Metric['mode'];
+    precision: number;
+  }>(
+    'SELECT mode, precision FROM metrics WHERE id = ? AND owner_user_id = ? AND archived_at IS NULL',
+    metricId,
+    userId,
+  );
+  if (!metric) throw new Error('Показатель не найден.');
+
+  const valueScaled = toScaledValue(input.value, metric.precision);
+  if (valueScaled === null) throw new Error('Введите значение.');
+  if (metric.mode !== 'measurement' && valueScaled < 0) {
+    throw new Error('Для этого типа показателя значение не может быть отрицательным.');
+  }
+  if (metric.mode === 'event' && !input.direction) {
+    throw new Error('Выберите тип операции: доход или расход.');
+  }
+  if (metric.mode !== 'event' && input.direction) {
+    throw new Error('Доходы и расходы доступны только для финансовых показателей.');
+  }
+  const occurredAt = new Date(input.occurredAt);
+  if (!Number.isFinite(occurredAt.getTime())) throw new Error('Укажите корректную дату записи.');
+
+  if (metric.mode === 'counter') {
+    const rows = await db.getAllAsync<{ value_scaled: number; occurred_at: string; created_at: string }>(
+      "SELECT value_scaled, occurred_at, created_at FROM metric_entries WHERE period_id = ? AND owner_user_id = ? AND id != ? AND kind != 'closing' ORDER BY occurred_at ASC, created_at ASC",
+      current.period_id,
+      userId,
+      entryId,
+    );
+    const instant = occurredAt.getTime();
+    const previousRows = rows.filter((row) => new Date(row.occurred_at).getTime() <= instant);
+    const previous = previousRows[previousRows.length - 1];
+    const next = rows.find((row) => new Date(row.occurred_at).getTime() > instant);
+    if (previous && valueScaled < previous.value_scaled) {
+      throw new Error('Показание не может быть меньше предыдущего.');
+    }
+    if (next && valueScaled > next.value_scaled) {
+      throw new Error('Показание не может быть больше следующего.');
+    }
+  }
+
+  const result = await db.runAsync(
+    'UPDATE metric_entries SET value_scaled = ?, occurred_at = ?, note = ?, category_id = ?, direction = ?, updated_at = ? WHERE id = ? AND metric_id = ? AND owner_user_id = ?',
+    valueScaled,
+    occurredAt.toISOString(),
+    input.note?.trim() || null,
+    input.categoryId?.trim() || null,
+    metric.mode === 'event' ? input.direction ?? 'expense' : null,
+    new Date().toISOString(),
+    entryId,
+    metricId,
+    userId,
+  );
+  if (result.changes === 0) throw new Error('Запись не удалось обновить.');
+}
+
+export async function deleteMetricPeriod(
+  db: SQLiteDatabase,
+  userId: string,
+  metricId: string,
+  periodId: string,
+): Promise<void> {
+  const result = await db.runAsync(
+    'DELETE FROM metric_periods WHERE id = ? AND metric_id = ? AND owner_user_id = ?',
+    periodId,
+    metricId,
+    userId,
+  );
+  if (result.changes === 0) throw new Error('Период уже удалён или не найден.');
+}
+
+export async function deleteMetric(
+  db: SQLiteDatabase,
+  userId: string,
+  metricId: string,
+): Promise<void> {
+  const result = await db.runAsync(
+    'DELETE FROM metrics WHERE id = ? AND owner_user_id = ?',
+    metricId,
+    userId,
+  );
+  if (result.changes === 0) throw new Error('Показатель уже удалён или не найден.');
+}
+
+export async function archiveMetric(db: SQLiteDatabase, userId: string, metricId: string) {
   const now = new Date().toISOString();
   await db.runAsync(
-    'UPDATE metrics SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL',
+    'UPDATE metrics SET archived_at = ?, updated_at = ? WHERE id = ? AND owner_user_id = ? AND archived_at IS NULL',
     now,
     now,
     metricId,
+    userId,
   );
 }

@@ -10,6 +10,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { migrateMetricsDb } from '../../features/metrics/metricsRepository';
 import { themes } from '../../theme/colors';
 import { AuthProvider, useAuth } from '../../features/auth/AuthProvider';
+import { MetricsSyncProvider } from '../../features/metrics/MetricsSyncProvider';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -79,7 +80,9 @@ export default function RootLayout() {
     <AuthProvider>
       <SplashScreenController />
       <SQLiteProvider databaseName="ajaxapp.db" onInit={migrateMetricsDb}>
-        <RootNavigator />
+        <MetricsSyncProvider>
+          <RootNavigator />
+        </MetricsSyncProvider>
       </SQLiteProvider>
     </AuthProvider>
   );

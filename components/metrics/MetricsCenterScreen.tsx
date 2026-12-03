@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -35,6 +35,12 @@ import {
 import { formatDate, formatRelativeDate, formatScaledValue, getModeLabel } from '../../features/metrics/metricsUtils';
 import type { MetricMode, MetricSummary } from '../../features/metrics/types';
 import { getMetricIcon, getMetricTint } from '../../features/metrics/metricAppearance';
+import { useAuth } from '../../features/auth/AuthProvider';
+import { useMetricsSync } from '../../features/metrics/MetricsSyncProvider';
+import {
+  getMetricsSyncConflicts,
+  type MetricsSyncConflict,
+} from '../../features/metrics/metricsSync';
 
 type FilterMode = 'all' | MetricMode;
 
@@ -58,6 +64,14 @@ function formatModeDetail(metric: MetricSummary) {
 export function MetricsCenterScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
+  const { user } = useAuth();
+  const {
+    state: syncState,
+    summary: syncSummary,
+    syncNow,
+    resolveConflict,
+  } = useMetricsSync();
+  const userId = user?.id ?? '';
   const colorScheme = useColorScheme();
   const theme = colorScheme === 'dark' ? themes.dark : themes.light;
   const [metrics, setMetrics] = useState<MetricSummary[]>([]);
@@ -66,24 +80,48 @@ export function MetricsCenterScreen() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
   const [moveOpen, setMoveOpen] = useState(false);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [syncConflicts, setSyncConflicts] = useState<MetricsSyncConflict[]>([]);
 
   const refresh = useCallback(async () => {
+    if (!userId) {
+      setMetrics([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     try {
-      setMetrics(await getMetricSummaries(db, { limit: 500 }));
+      setMetrics(await getMetricSummaries(db, userId, { limit: 500 }));
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Не удалось загрузить показатели.');
     } finally {
       setLoading(false);
     }
-  }, [db]);
+  }, [db, userId]);
+
+  const refreshConflicts = useCallback(async () => {
+    if (!userId) {
+      setSyncConflicts([]);
+      return;
+    }
+    try {
+      setSyncConflicts(await getMetricsSyncConflicts(db, userId));
+    } catch {
+      setSyncConflicts([]);
+    }
+  }, [db, userId]);
 
   useFocusEffect(
     useCallback(() => {
       void refresh();
-    }, [refresh]),
+      void refreshConflicts();
+    }, [refresh, refreshConflicts]),
   );
+
+  useEffect(() => {
+    void refreshConflicts();
+  }, [refreshConflicts, syncSummary.conflicts, syncSummary.rejected]);
 
   const visibleMetrics = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('ru-RU');
@@ -178,11 +216,37 @@ export function MetricsCenterScreen() {
             <AppText variant="sectionTitle" color={theme.textPrimary}>Мои показатели</AppText>
             <AppText variant="caption" color={theme.textMuted}>
               {visibleMetrics.length} {visibleMetrics.length === 1 ? 'элемент' : 'элементов'} · обновляются по мере записей
+              {'\n'}
+              {syncState === 'syncing'
+                ? 'Синхронизация…'
+                : syncState === 'offline'
+                  ? 'Нет соединения · изменения сохранены локально'
+                  : syncSummary.pending > 0
+                    ? `Ожидает отправки: ${syncSummary.pending}`
+                    : 'Данные сохранены на устройстве'}
             </AppText>
+            {syncSummary.conflicts + syncSummary.rejected > 0 ? (
+              <Pressable
+                onPress={() => setConflictsOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Открыть конфликты синхронизации"
+                hitSlop={6}
+                style={{ marginTop: 5, alignSelf: 'flex-start' }}
+              >
+                <AppText variant="caption" color={theme.error}>
+                  Требуют внимания: {syncSummary.conflicts + syncSummary.rejected}
+                </AppText>
+              </Pressable>
+            ) : null}
+            {syncState === 'offline' || syncState === 'error' ? (
+              <Pressable onPress={() => void syncNow()} hitSlop={6} style={{ marginTop: 4, alignSelf: 'flex-start' }}>
+                <AppText variant="caption" color={theme.primary}>Повторить синхронизацию</AppText>
+              </Pressable>
+            ) : null}
           </View>
           <Pressable
             accessibilityRole="button"
-            onPress={() => setMoveOpen(true)}
+            onPress={() => setMoveOpen(true)
             disabled={metrics.filter((item) => item.activePeriodId).length === 0}
             style={[styles.textAction, { opacity: metrics.length ? 1 : 0.4 }]}
           >
@@ -319,11 +383,25 @@ export function MetricsCenterScreen() {
       />
       {screenContent}
 
+      {conflictsOpen ? (
+        <MetricsConflictsModal
+          visible
+          theme={theme}
+          conflicts={syncConflicts}
+          onClose={() => setConflictsOpen(false)}
+          onResolve={async (id, choice) => {
+            await resolveConflict(id, choice);
+            await Promise.all([refreshConflicts(), refresh()]);
+          }}
+        />
+      ) : null}
       {moveOpen ? (
         <RelocationModal
           key="relocation"
           visible
           db={db}
+          userId={userId}
+          syncNow={syncNow}
           theme={theme}
           metrics={metrics}
           onClose={() => setMoveOpen(false)}
@@ -343,16 +421,113 @@ type ModalProps = {
   onClose: () => void;
 };
 
+function MetricsConflictsModal({
+  visible,
+  theme,
+  conflicts,
+  onClose,
+  onResolve,
+}: {
+  visible: boolean;
+  theme: ThemeColors;
+  conflicts: MetricsSyncConflict[];
+  onClose: () => void;
+  onResolve: (id: number, choice: 'keep_local' | 'use_server') => Promise<void>;
+}) {
+  const [resolvingId, setResolvingId] = useState<number | null>(null);
+
+  const resolve = async (id: number, choice: 'keep_local' | 'use_server') => {
+    setResolvingId(id);
+    try {
+      await onResolve(id, choice);
+    } catch (error) {
+      Alert.alert(
+        'Не удалось разрешить изменение',
+        error instanceof Error ? error.message : 'Попробуйте ещё раз.',
+      );
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.modalSheet, { backgroundColor: theme.background }]}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalTitleRow}>
+              <View style={styles.modalTitleCopy}>
+                <AppText variant="sectionTitle" color={theme.textPrimary}>Синхронизация</AppText>
+                <AppText variant="caption" color={theme.textMuted}>Выбери, какую версию оставить</AppText>
+              </View>
+              <Pressable onPress={onClose} style={[styles.closeButton, { backgroundColor: theme.surface }]}>
+                <X size={18} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            {conflicts.length === 0 ? (
+              <AppText variant="bodySmall" color={theme.textMuted}>Все изменения обработаны.</AppText>
+            ) : conflicts.map((item) => {
+              const typeLabel = item.entity_type === 'metric'
+                ? 'Показатель'
+                : item.entity_type === 'period'
+                  ? 'Период'
+                  : 'Запись';
+              return (
+                <View
+                  key={item.id}
+                  style={[styles.conflictCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                >
+                  <View style={styles.conflictHeading}>
+                    <AppText variant="label" color={theme.textPrimary}>{typeLabel}</AppText>
+                    <AppText variant="micro" color={theme.textMuted}>{item.entity_id}</AppText>
+                  </View>
+                  <AppText variant="caption" color={theme.textSecondary}>
+                    {item.last_error || 'Изменение не удалось синхронизировать.'}
+                  </AppText>
+                  <View style={styles.conflictActions}>
+                    <Pressable
+                      disabled={resolvingId !== null}
+                      onPress={() => void resolve(item.id, 'keep_local')}
+                      style={[styles.conflictButton, { backgroundColor: theme.surfaceAccent, opacity: resolvingId !== null ? 0.5 : 1 }]}
+                    >
+                      <AppText variant="caption" color={theme.textPrimary}>Оставить локальную</AppText>
+                    </Pressable>
+                    <Pressable
+                      disabled={resolvingId !== null}
+                      onPress={() => void resolve(item.id, 'use_server')}
+                      style={[styles.conflictButton, { backgroundColor: theme.primary, opacity: resolvingId !== null ? 0.5 : 1 }]}
+                    >
+                      <AppText variant="caption" color={theme.textOnAccent}>Использовать серверную</AppText>
+                    </Pressable>
+                  </View>
+                  {resolvingId === item.id ? <ActivityIndicator color={theme.primary} /> : null}
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
 function RelocationModal({
   visible,
   theme,
   metrics,
   db,
+  userId,
+  syncNow,
   onClose,
   onCompleted,
 }: ModalProps & {
   metrics: MetricSummary[];
   db: SQLiteDatabase;
+  userId: string;
+  syncNow: () => Promise<void>;
   onCompleted: () => void;
 }) {
   const activeMetrics = Array.isArray(metrics)
@@ -377,7 +552,7 @@ function RelocationModal({
     setSaving(true);
     setError(null);
     try {
-      await startGroupMetricPeriod(db, {
+      await startGroupMetricPeriod(db, userId, {
         metricIds: selectedIds,
         reason: 'relocation',
         locationLabel: location.trim(),
@@ -388,6 +563,7 @@ function RelocationModal({
       });
       setLocation('');
       setNote('');
+      void syncNow();
       onCompleted();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось перенести учёт.');
@@ -655,6 +831,32 @@ const styles = StyleSheet.create({
   retryButton: { borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16 },
   infoCard: { borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 11 },
   infoIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  conflictCard: {
+    width: '100%',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    gap: 8,
+  },
+  conflictHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  conflictActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+  conflictButton: {
+    minHeight: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 10,
+  },
   infoCopy: { flex: 1, gap: 4 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
   modalSheet: { maxHeight: '94%', minHeight: '52%', borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: 'hidden' },

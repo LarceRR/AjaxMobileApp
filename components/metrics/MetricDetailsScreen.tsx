@@ -20,6 +20,7 @@ import {
   Clock3,
   Gauge,
   MapPin,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Trash2,
@@ -32,10 +33,14 @@ import { themes, type ThemeColors } from '../../theme/colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../Typography';
 import {
+  archiveMetric,
   createMetricEntry,
+  deleteMetric,
   deleteMetricEntry,
   getMetricDetails,
   startNewMetricPeriod,
+  updateMetric,
+  updateMetricEntry,
 } from '../../features/metrics/metricsRepository';
 import {
   formatDate,
@@ -51,6 +56,8 @@ import type {
   MetricReason,
 } from '../../features/metrics/types';
 import { getMetricIcon, getMetricTint } from '../../features/metrics/metricAppearance';
+import { useAuth } from '../../features/auth/AuthProvider';
+import { useMetricsSync } from '../../features/metrics/MetricsSyncProvider';
 
 function formatDelta(value: number, precision: number, unit: string) {
   const formatted = (value / 10 ** precision).toLocaleString('ru-RU', {
@@ -63,6 +70,9 @@ function formatDelta(value: number, precision: number, unit: string) {
 export function MetricDetailsScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
+  const { user } = useAuth();
+  const { syncNow } = useMetricsSync();
+  const userId = user?.id ?? '';
   const { metricId } = useLocalSearchParams<{ metricId: string }>();
   const colorScheme = useColorScheme();
   const theme = colorScheme === 'dark' ? themes.dark : themes.light;
@@ -73,19 +83,21 @@ export function MetricDetailsScreen() {
   const [periodOpen, setPeriodOpen] = useState(false);
   const [selectedTrendIndex, setSelectedTrendIndex] = useState(0);
   const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
+  const [editingEntry, setEditingEntry] = useState<MetricEntry | null>(null);
+  const [metricEditOpen, setMetricEditOpen] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!metricId) return;
+    if (!metricId || !userId) return;
     setLoading(true);
     setError(null);
     try {
-      setDetails(await getMetricDetails(db, String(metricId)));
+      setDetails(await getMetricDetails(db, userId, String(metricId)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось загрузить показатель.');
     } finally {
       setLoading(false);
     }
-  }, [db, metricId]);
+  }, [db, metricId, userId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -126,10 +138,11 @@ export function MetricDetailsScreen() {
   const selectedTrend = trendPoints[trendIndex];
 
   const removeEntry = useCallback(async (entryId: string) => {
-    if (!metric?.id) return;
+    if (!metric?.id || !userId) return;
     setDeletingEntryId(entryId);
     try {
-      await deleteMetricEntry(db, metric.id, entryId);
+      await deleteMetricEntry(db, userId, metric.id, entryId);
+      void syncNow();
       await refresh();
     } catch (err) {
       Alert.alert(
@@ -139,7 +152,7 @@ export function MetricDetailsScreen() {
     } finally {
       setDeletingEntryId(null);
     }
-  }, [db, metric?.id, refresh]);
+  }, [db, metric?.id, refresh, syncNow, userId]);
 
   const confirmDeleteEntry = (entry: MetricEntry) => {
     const message = entry.kind === 'opening'
@@ -156,6 +169,70 @@ export function MetricDetailsScreen() {
         onPress: () => { void removeEntry(entry.id); },
       },
     ]);
+  };
+
+  const showEntryActions = (entry: MetricEntry) => {
+    Alert.alert(
+      'Действия с записью',
+      'Выбери, что нужно сделать.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Редактировать', onPress: () => setEditingEntry(entry) },
+        { text: 'Удалить', style: 'destructive', onPress: () => confirmDeleteEntry(entry) },
+      ],
+    );
+  };
+
+  const showMetricActions = () => {
+    Alert.alert(
+      'Показатель',
+      metric.archivedAt ? 'Это показатель находится в архиве.' : 'Выберите действие.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        ...(!metric.archivedAt ? [
+          { text: 'Изменить', onPress: () => setMetricEditOpen(true) },
+          { text: 'В архив', onPress: () => { void archiveCurrentMetric(); } },
+        ] : []),
+        { text: 'Удалить показатель', style: 'destructive', onPress: confirmDeleteMetric },
+      ],
+    );
+  };
+
+  const archiveCurrentMetric = async () => {
+    if (!userId) return;
+    try {
+      await archiveMetric(db, userId, metric.id);
+      void syncNow();
+      await refresh();
+    } catch (caught) {
+      Alert.alert('Не удалось архивировать показатель', caught instanceof Error ? caught.message : 'Попробуйте ещё раз.');
+    }
+  };
+
+  const confirmDeleteMetric = () => {
+    Alert.alert(
+      'Удалить показатель?',
+      'Показатель, все периоды и все записи будут удалены без возможности восстановления.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: () => { void removeMetric(); },
+        },
+      ],
+    );
+  };
+
+  const removeMetric = async () => {
+    if (!userId) return;
+    try {
+      await deleteMetric(db, userId, metric.id);
+      void syncNow();
+      router.back();
+    } catch (caught) {
+      Alert.alert('Не удалось удалить показатель', caught instanceof Error ? caught.message : 'Попробуйте ещё раз.');
+    }
   };
 
 
@@ -446,7 +523,13 @@ export function MetricDetailsScreen() {
               {details.entries.slice(0, 30).map((entry, index) => (
                 <View key={entry.id}>
                   {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}
-                  <View style={styles.entryRow}>
+                  <Pressable
+                    style={styles.entryRow}
+                    onLongPress={() => showEntryActions(entry)}
+                    delayLongPress={350}
+                    accessibilityRole="button"
+                    accessibilityHint="Удерживайте, чтобы редактировать или удалить запись"
+                  >
                     <View style={[styles.entryDot, { backgroundColor: entry.kind === 'opening' ? theme.info : entry.kind === 'closing' ? theme.warn : tint }]} />
                     <View style={styles.entryMain}>
                       <AppText variant="label" color={theme.textPrimary}>
@@ -484,7 +567,7 @@ export function MetricDetailsScreen() {
                         </Pressable>
                       )}
                     </View>
-                  </View>
+                  </Pressable>
                 </View>
               ))}
             </View>
@@ -501,7 +584,23 @@ export function MetricDetailsScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: metric.name, headerLargeTitleEnabled: false }} />
+      <Stack.Screen
+        options={{
+          title: metric.name,
+          headerLargeTitleEnabled: false,
+          headerRight: () => (
+            <Pressable
+              onPress={showMetricActions}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Действия с показателем"
+              style={{ padding: 6 }}
+            >
+              <MoreHorizontal color={theme.textPrimary} size={22} />
+            </Pressable>
+          ),
+        }}
+      />
       {screenContent}
 
       {entryOpen ? (
@@ -513,8 +612,57 @@ export function MetricDetailsScreen() {
           unit={metric.unit}
           onClose={() => setEntryOpen(false)}
           onSave={async (value, note, direction, categoryId) => {
-            await createMetricEntry(db, { metricId: metric.id, value, note, direction, categoryId });
+            if (!userId) throw new Error('Войдите в аккаунт, чтобы добавить запись.');
+            await createMetricEntry(db, userId, { metricId: metric.id, value, note, direction, categoryId });
+            void syncNow();
             setEntryOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+      {metricEditOpen ? (
+        <MetricEditModal
+          visible
+          theme={theme}
+          initialName={metric.name}
+          initialCategory={metric.categoryId}
+          onClose={() => setMetricEditOpen(false)}
+          onSave={async (name, categoryId) => {
+            if (!userId) throw new Error('Войдите в аккаунт, чтобы изменить показатель.');
+            await updateMetric(db, userId, metric.id, {
+              name,
+              categoryId,
+              unit: metric.unit,
+              icon: metric.icon,
+              color: metric.color,
+            });
+            void syncNow();
+            setMetricEditOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+      {editingEntry ? (
+        <EditEntryModal
+          key={editingEntry.id}
+          visible
+          theme={theme}
+          initialEntry={editingEntry}
+          mode={metric.mode}
+          precision={metric.precision}
+          unit={metric.unit}
+          onClose={() => setEditingEntry(null)}
+          onSave={async (value, note, direction, categoryId) => {
+            if (!userId) throw new Error('Войдите в аккаунт, чтобы изменить запись.');
+            await updateMetricEntry(db, userId, metric.id, editingEntry.id, {
+              value,
+              occurredAt: editingEntry.occurredAt,
+              note,
+              direction: metric.mode === 'event' ? direction : undefined,
+              categoryId,
+            });
+            void syncNow();
+            setEditingEntry(null);
             await refresh();
           }}
         />
@@ -528,7 +676,9 @@ export function MetricDetailsScreen() {
           showMeterFields={metric.mode === 'counter'}
           onClose={() => setPeriodOpen(false)}
           onSave={async (input) => {
-            await startNewMetricPeriod(db, { metricId: metric.id, ...input });
+            if (!userId) throw new Error('Войдите в аккаунт, чтобы начать период.');
+            await startNewMetricPeriod(db, userId, { metricId: metric.id, ...input });
+            void syncNow();
             setPeriodOpen(false);
             await refresh();
           }}
@@ -667,6 +817,212 @@ function EntryModal({
             <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
               {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Check color={theme.textOnAccent} size={18} />}
               <AppText variant="button" color={theme.textOnAccent}>Сохранить запись</AppText>
+            </Pressable>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+
+function MetricEditModal({
+  visible,
+  theme,
+  initialName,
+  initialCategory,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  theme: ThemeColors;
+  initialName: string;
+  initialCategory: string;
+  onClose: () => void;
+  onSave: (name: string, categoryId: string) => Promise<void>;
+}) {
+  const [name, setName] = useState(initialName);
+  const [category, setCategory] = useState(initialCategory);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (!name.trim()) {
+      setError('Укажите название показателя.');
+      return;
+    }
+    if (!category.trim()) {
+      setError('Укажите категорию показателя.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(name.trim(), category.trim());
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Не удалось сохранить изменения.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.modalSheet, { backgroundColor: theme.background }]}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalTitleRow}>
+              <View style={styles.modalTitleCopy}>
+                <AppText variant="sectionTitle" color={theme.textPrimary}>Изменить показатель</AppText>
+                <AppText variant="caption" color={theme.textMuted}>История и показания сохранятся</AppText>
+              </View>
+              <Pressable onPress={onClose} style={[styles.closeButton, { backgroundColor: theme.surface }]}>
+                <X size={18} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <AppText variant="label" color={theme.textSecondary}>Название</AppText>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Название показателя"
+              placeholderTextColor={theme.textMuted}
+              maxLength={120}
+              style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+            <AppText variant="label" color={theme.textSecondary}>Категория</AppText>
+            <TextInput
+              value={category}
+              onChangeText={setCategory}
+              placeholder="Категория"
+              placeholderTextColor={theme.textMuted}
+              maxLength={80}
+              style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+            {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
+            <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Check color={theme.textOnAccent} size={18} />}
+              <AppText variant="button" color={theme.textOnAccent}>Сохранить</AppText>
+            </Pressable>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function EditEntryModal({
+  visible,
+  theme,
+  initialEntry,
+  mode,
+  precision,
+  unit,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  theme: ThemeColors;
+  initialEntry: MetricEntry;
+  mode: 'counter' | 'event' | 'measurement';
+  precision: number;
+  unit: string;
+  onClose: () => void;
+  onSave: (value: string, note: string, direction: MetricDirection, categoryId: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState(
+    (initialEntry.valueScaled / 10 ** precision).toFixed(precision).replace('.', ','),
+  );
+  const [note, setNote] = useState(initialEntry.note ?? '');
+  const [direction, setDirection] = useState<MetricDirection>(initialEntry.direction ?? 'expense');
+  const [categoryId, setCategoryId] = useState(initialEntry.categoryId ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (!value.trim()) {
+      setError('Укажи значение записи.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(value, note, direction, categoryId);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Не удалось изменить запись.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.modalSheet, { backgroundColor: theme.background }]}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalTitleRow}>
+              <View style={styles.modalTitleCopy}>
+                <AppText variant="sectionTitle" color={theme.textPrimary}>Редактировать запись</AppText>
+                <AppText variant="caption" color={theme.textMuted}>Дата: {formatDate(initialEntry.occurredAt)}</AppText>
+              </View>
+              <Pressable onPress={onClose} style={[styles.closeButton, { backgroundColor: theme.surface }]}>
+                <X size={18} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            {mode === 'event' ? (
+              <>
+                <View style={styles.directionRow}>
+                  {(['expense', 'income'] as const).map((item) => {
+                    const selected = direction === item;
+                    return (
+                      <Pressable
+                        key={item}
+                        onPress={() => setDirection(item)}
+                        style={[styles.directionChip, { backgroundColor: selected ? theme.surfaceAccent : theme.surface, borderColor: selected ? theme.primary : theme.border }]}
+                      >
+                        <AppText variant="label" color={selected ? theme.textPrimary : theme.textMuted}>
+                          {item === 'expense' ? 'Расход' : 'Доход'}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <AppText variant="label" color={theme.textSecondary}>Категория</AppText>
+                <TextInput
+                  value={categoryId}
+                  onChangeText={setCategoryId}
+                  placeholder="Продукты, транспорт, жильё…"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+                />
+              </>
+            ) : null}
+            <AppText variant="label" color={theme.textSecondary}>Значение · {unit}</AppText>
+            <TextInput
+              value={value}
+              onChangeText={setValue}
+              keyboardType="decimal-pad"
+              placeholder="0,00"
+              placeholderTextColor={theme.textMuted}
+              style={[styles.input, styles.valueInput, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+            <AppText variant="label" color={theme.textSecondary}>Комментарий</AppText>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Добавить заметку"
+              placeholderTextColor={theme.textMuted}
+              style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+            {error ? <AppText variant="caption" color={theme.error}>{error}</AppText> : null}
+            <Pressable onPress={() => void submit()} disabled={saving} style={[styles.submitButton, { backgroundColor: theme.primary, opacity: saving ? 0.6 : 1 }]}>
+              {saving ? <ActivityIndicator color={theme.textOnAccent} /> : <Check color={theme.textOnAccent} size={18} />}
+              <AppText variant="button" color={theme.textOnAccent}>Сохранить изменения</AppText>
             </Pressable>
           </ScrollView>
         </View>

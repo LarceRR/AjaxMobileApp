@@ -205,6 +205,19 @@ async function request<T>(
   return payload as T;
 }
 
+export async function requestAuthenticated<T>(
+  path: string,
+  accessToken: string,
+  options?: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown },
+): Promise<T> {
+  return request<T>({
+    path,
+    accessToken,
+    method: options?.method ?? 'GET',
+    body: options?.body,
+  });
+}
+
 export const authApi = {
   async register(body: RegisterInput) {
     const response = await request<unknown>({

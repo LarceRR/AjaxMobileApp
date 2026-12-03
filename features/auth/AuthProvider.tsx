@@ -31,6 +31,7 @@ type AuthContextValue = {
   logout: () => Promise<void>;
   restoreSession: () => Promise<void>;
   refreshSession: () => Promise<boolean>;
+  getAccessToken: () => string | null;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -154,6 +155,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, [clearSession]);
 
+  const getAccessToken = useCallback(() => accessTokenRef.current, []);
+
   const restoreSession = useCallback(async () => {
     setStatus('initializing');
     const session = await getSecureSession();
@@ -247,6 +250,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         logout,
         restoreSession,
         refreshSession,
+        getAccessToken,
       }}
     >
       {children}
