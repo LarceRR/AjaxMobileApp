@@ -78,21 +78,21 @@ export function SmoothAreaChart({
         onPanResponderGrant: (event) => {
           onInteractionChange?.(true);
           const index = indexFromLocationX(event.nativeEvent.locationX);
-          if (index !== selectedIndex) onSelectIndex(index);
+          onSelectIndex(index);
         },
         onPanResponderMove: (event) => {
           const index = indexFromLocationX(event.nativeEvent.locationX);
-          if (index !== selectedIndex) onSelectIndex(index);
+          onSelectIndex(index);
         },
         onPanResponderRelease: (event) => {
           const index = indexFromLocationX(event.nativeEvent.locationX);
-          if (index !== selectedIndex) onSelectIndex(index);
+          onSelectIndex(index);
           onInteractionChange?.(false);
         },
         onPanResponderTerminate: () => onInteractionChange?.(false),
         onPanResponderTerminationRequest: () => false,
       }),
-    [indexFromLocationX, onInteractionChange, onSelectIndex, points.length, selectedIndex],
+    [indexFromLocationX, onInteractionChange, onSelectIndex, points.length],
   );
 
   const selectedPoint =
