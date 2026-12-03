@@ -251,7 +251,6 @@ export function getCounterUsagePoints(
       bucket.estimated ||= intervalCrossesBuckets || rangeCutsInterval;
       buckets.set(key, bucket);
     }
-    }
   }
 
   const ordered = [...buckets.values()].sort(
