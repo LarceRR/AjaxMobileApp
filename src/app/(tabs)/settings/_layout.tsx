@@ -24,34 +24,37 @@ export default function SettingsLayout() {
     <Stack
       screenOptions={{
         headerBackButtonDisplayMode: 'minimal',
+        headerTintColor: theme.primary,
         headerTitleStyle: {
           color: theme.textPrimary,
           fontSize: 17,
           fontWeight: '600',
         },
-        headerUserInterfaceStyle:
-          Platform.OS === 'ios'
-            ? colorScheme === 'dark'
-              ? 'dark'
-              : 'light'
-            : undefined,
+        headerShadowVisible: false,
         contentStyle: { backgroundColor: theme.background },
         ...androidHeaderOptions,
       }}
     >
-      <Stack.Screen name="index" />
+      <Stack.Screen
+        name="index"
+        options={{
+          headerTransparent: Platform.OS === 'ios',
+        }}
+      />
       <Stack.Screen
         name="profile"
         options={{
           title: 'Мой профиль',
-          headerTintColor: theme.primary,
+          headerTransparent: false,
+          headerStyle: { backgroundColor: theme.background },
         }}
       />
       <Stack.Screen
         name="placeholder"
         options={{
           title: 'Настройки',
-          headerTintColor: theme.primary,
+          headerTransparent: false,
+          headerStyle: { backgroundColor: theme.background },
         }}
       />
     </Stack>
