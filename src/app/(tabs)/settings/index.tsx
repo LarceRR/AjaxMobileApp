@@ -112,6 +112,7 @@ export default function SettingsScreen() {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
+      <Stack.Screen options={screenOptions} />
       <View
         style={[
           styles.searchField,
@@ -178,6 +179,7 @@ export default function SettingsScreen() {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
+      <Stack.Screen options={screenOptions} />
       <View style={styles.profileHeader}>
         <View
           style={[
@@ -235,20 +237,15 @@ export default function SettingsScreen() {
     </ScrollView>
   );
 
+  if (Platform.OS === 'ios') return content;
+
   return (
-    <>
-      <Stack.Screen options={screenOptions} />
-      {Platform.OS === 'ios' ? (
-        content
-      ) : (
-        <SafeAreaView
-          edges={['left', 'right', 'bottom']}
-          style={[styles.container, { backgroundColor: theme.background }]}
-        >
-          {content}
-        </SafeAreaView>
-      )}
-    </>
+    <SafeAreaView
+      edges={['left', 'right', 'bottom']}
+      style={[styles.container, { backgroundColor: theme.background }]}
+    >
+      {content}
+    </SafeAreaView>
   );
 }
 
