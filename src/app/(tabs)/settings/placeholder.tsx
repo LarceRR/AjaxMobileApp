@@ -29,6 +29,7 @@ export default function SettingsPlaceholderScreen() {
           Раздел пока в разработке
         </AppText>
       </View>
+      </View>
     </>
   );
 }
