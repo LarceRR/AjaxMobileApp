@@ -17,6 +17,8 @@ import { Check, ChevronDown, Palette, Plus, Search, X } from 'lucide-react-nativ
 import { themes, type ThemeColors } from '../../theme/colors';
 import { AppText } from '../Typography';
 import { createMetric } from '../../features/metrics/metricsRepository';
+import { useAuth } from '../../features/auth/AuthProvider';
+import { useMetricsSync } from '../../features/metrics/MetricsSyncProvider';
 import { getMetricIcon, getMetricTint, METRIC_ICON_OPTIONS } from '../../features/metrics/metricAppearance';
 import type { MetricMode } from '../../features/metrics/types';
 
@@ -62,6 +64,8 @@ function normalizeHexColor(value: string): string | null {
 export function CreateMetricScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
+  const { user } = useAuth();
+  const { syncNow } = useMetricsSync();
   const colorScheme = useColorScheme();
   const theme = colorScheme === 'dark' ? themes.dark : themes.light;
   const [mode, setMode] = useState<MetricMode>('counter');
@@ -130,7 +134,8 @@ export function CreateMetricScreen() {
     setSaving(true);
     setError(null);
     try {
-      const id = await createMetric(db, {
+      if (!user) throw new Error('Войдите в аккаунт, чтобы создать показатель.');
+      const id = await createMetric(db, user.id, {
         name,
         mode,
         categoryId: category.trim() || 'Другое',
@@ -142,6 +147,7 @@ export function CreateMetricScreen() {
         locationLabel: location,
         meterSerialNumber: serial,
       });
+      void syncNow();
       router.replace(`/metrics/${id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось создать показатель.');

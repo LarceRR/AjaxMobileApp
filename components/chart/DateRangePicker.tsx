@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText } from '../Typography';
 import type { ThemeColors } from '../../theme/colors';
 import { startOfDay } from './dateUtils';
@@ -11,13 +11,20 @@ export type DateRange = {
   end: Date;
 };
 
+export type DateRangePreset = DateRange & {
+  id: string;
+  label: string;
+};
+
 type DateRangePickerProps = {
   visible: boolean;
   value: DateRange;
   today: Date;
   minimumDate: Date;
+  maximumDate?: Date;
+  presets?: readonly DateRangePreset[];
   theme: ThemeColors;
-  onChange: (range: DateRange) => void;
+  onChange: (range: DateRange, presetId?: string) => void;
   onClose: () => void;
 };
 
@@ -26,6 +33,8 @@ export function DateRangePicker({
   value,
   today,
   minimumDate,
+  maximumDate,
+  presets = [],
   theme,
   onChange,
   onClose,
@@ -59,8 +68,18 @@ export function DateRangePicker({
     setTemporaryEnd(date);
   };
 
-  const normalizedMaximum = startOfDay(today);
+  const normalizedMaximum = startOfDay(maximumDate ?? today);
   const normalizedMinimum = startOfDay(minimumDate);
+
+  const applyPreset = (preset: DateRangePreset) => {
+    const start = startOfDay(preset.start);
+    const end = startOfDay(preset.end);
+    setTemporaryStart(start);
+    setTemporaryEnd(end);
+    setMonth(new Date(end.getFullYear(), end.getMonth(), 1));
+    onChange({ start, end }, preset.id);
+    onClose();
+  };
 
   return (
     <Modal
@@ -117,6 +136,39 @@ export function DateRangePicker({
             </Pressable>
           </View>
 
+          {presets.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.presetList}
+            >
+              {presets.map((preset) => {
+                const selected = isSameDay(value.start, preset.start)
+                  && isSameDay(value.end, preset.end);
+                return (
+                  <Pressable
+                    key={preset.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={preset.label}
+                    accessibilityState={{ selected }}
+                    onPress={() => applyPreset(preset)}
+                    style={[
+                      styles.presetButton,
+                      {
+                        backgroundColor: selected ? theme.surfaceAccent : theme.surface,
+                        borderColor: selected ? theme.borderAccent : theme.border,
+                      },
+                    ]}
+                  >
+                    <AppText variant="micro" color={theme.textPrimary}>
+                      {preset.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
           <View style={styles.weekdays}>
             {WEEKDAYS.map((weekday) => (
               <AppText
@@ -132,7 +184,7 @@ export function DateRangePicker({
 
           <CalendarGrid
             month={month}
-            today={normalizedMaximum}
+            maximumDate={normalizedMaximum}
             minimumDate={normalizedMinimum}
             temporaryStart={temporaryStart}
             temporaryEnd={temporaryEnd}
@@ -172,7 +224,7 @@ export function DateRangePicker({
 
 function CalendarGrid({
   month,
-  today,
+  maximumDate,
   minimumDate,
   temporaryStart,
   temporaryEnd,
@@ -180,7 +232,7 @@ function CalendarGrid({
   onSelect,
 }: {
   month: Date;
-  today: Date;
+  maximumDate: Date;
   minimumDate: Date;
   temporaryStart: Date;
   temporaryEnd: Date;
@@ -201,7 +253,7 @@ function CalendarGrid({
     <View style={styles.calendarGrid}>
       {days.map((date) => {
         const outside = date.getMonth() !== month.getMonth();
-        const disabled = date > today || date < minimumDate;
+        const disabled = date > maximumDate || date < minimumDate;
         const selected = date >= temporaryStart && date <= temporaryEnd;
         const isStart = isSameDay(date, temporaryStart);
         const isEnd = isSameDay(date, temporaryEnd);
@@ -285,6 +337,19 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1,
     padding: 12,
+  },
+  presetList: {
+    flexDirection: 'row',
+    gap: 7,
+    paddingBottom: 11,
+  },
+  presetButton: {
+    minHeight: 32,
+    borderRadius: 9,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   header: {
     marginBottom: 12,
