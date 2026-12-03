@@ -1,5 +1,6 @@
 import { Stack, router } from 'expo-router';
 import { Search, X } from 'lucide-react-native';
+import { BlurView } from 'expo-blur';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -26,7 +27,7 @@ import {
 import { useAuth } from '../../../../features/auth/AuthProvider';
 import { themes } from '../../../../theme/colors';
 
-const AVATAR_SIZE = 104;
+const AVATAR_SIZE = 124;
 const COMPACT_HEADER_FADE_DISTANCE = 32;
 
 export default function SettingsScreen() {
@@ -62,6 +63,21 @@ export default function SettingsScreen() {
       profileNameScrollOffset + COMPACT_HEADER_FADE_DISTANCE,
     ],
     outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
+  const profileScale = scrollDistance.interpolate({
+    inputRange: [0, 180],
+    outputRange: [1, 0.9],
+    extrapolate: 'clamp',
+  });
+  const profileOpacity = scrollDistance.interpolate({
+    inputRange: [0, 180],
+    outputRange: [1, 0.72],
+    extrapolate: 'clamp',
+  });
+  const profileBlurOpacity = scrollDistance.interpolate({
+    inputRange: [0, 100, 180],
+    outputRange: [0, 0.35, 0.8],
     extrapolate: 'clamp',
   });
 
@@ -283,43 +299,64 @@ export default function SettingsScreen() {
           setProfileHeaderY(event.nativeEvent.layout.y);
         }}
       >
-        <View
+        <Animated.View
           style={[
-            styles.avatar,
-            { backgroundColor: theme.surfaceAccent },
+            styles.profileHeaderContent,
+            {
+              opacity: profileOpacity,
+              transform: [{ scale: profileScale }],
+            },
           ]}
         >
-          <Image
-            source={require('../../../../assets/user-avatar.png')}
-            style={styles.avatarImage}
-            resizeMode="cover"
-            accessibilityLabel="Аватар пользователя"
+          <View
+            style={[
+              styles.avatar,
+              { backgroundColor: theme.surfaceAccent },
+            ]}
+          >
+            <Image
+              source={require('../../../../assets/user-avatar.png')}
+              style={styles.avatarImage}
+              resizeMode="cover"
+              accessibilityLabel="Аватар пользователя"
+            />
+          </View>
+
+          {Platform.OS === 'ios' ? (
+            <AppText
+              variant="screenTitle"
+              color={theme.textPrimary}
+              style={styles.profileName}
+              numberOfLines={1}
+              onLayout={(event) => {
+                setProfileNameY(event.nativeEvent.layout.y);
+              }}
+            >
+              {displayName}
+            </AppText>
+          ) : null}
+
+          {user?.username ? (
+            <AppText
+              variant="bodySmall"
+              color={theme.textSecondary}
+              style={styles.username}
+            >
+              @{user.username}
+            </AppText>
+          ) : null}
+        </Animated.View>
+
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.profileBlur, { opacity: profileBlurOpacity }]}
+        >
+          <BlurView
+            intensity={18}
+            tint={colorScheme === 'dark' ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
           />
-        </View>
-
-        {Platform.OS === 'ios' ? (
-          <AppText
-            variant="screenTitle"
-            color={theme.textPrimary}
-            style={styles.profileName}
-            numberOfLines={1}
-            onLayout={(event) => {
-              setProfileNameY(event.nativeEvent.layout.y);
-            }}
-          >
-            {displayName}
-          </AppText>
-        ) : null}
-
-        {user?.username ? (
-          <AppText
-            variant="bodySmall"
-            color={theme.textSecondary}
-            style={styles.username}
-          >
-            @{user.username}
-          </AppText>
-        ) : null}
+        </Animated.View>
       </View>
 
       {settingsGroups.map((group) => (
@@ -420,6 +457,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 8,
     paddingBottom: 24,
+  },
+  profileHeaderContent: {
+    alignItems: 'center',
+  },
+  profileBlur: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 1,
   },
   avatar: {
     width: AVATAR_SIZE,
