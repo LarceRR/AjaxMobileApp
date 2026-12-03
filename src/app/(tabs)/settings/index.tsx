@@ -1,6 +1,6 @@
 import { Stack, router } from 'expo-router';
 import { Search, X } from 'lucide-react-native';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -64,6 +64,39 @@ export default function SettingsScreen() {
     outputRange: [0, 1],
     extrapolate: 'clamp',
   });
+
+  useEffect(() => {
+    if (!searchOpen || Platform.OS !== 'android') return;
+
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setSearchOpen(false);
+        setQuery('');
+        return true;
+      },
+    );
+
+    return () => subscription.remove();
+  }, [searchOpen]);
+
+  async function handleLogout() {
+    if (submitting) return;
+    setSubmitting(true);
+    await logout();
+  }
+
+  function openItem(item: SettingsItem) {
+    if (item.route === '/(tabs)/settings/profile') {
+      router.push('/(tabs)/settings/profile');
+      return;
+    }
+
+    router.push({
+      pathname: '/(tabs)/settings/placeholder',
+      params: item.params,
+    });
+  }
 
   const onMainScroll = useMemo(
     () =>
@@ -298,23 +331,6 @@ export default function SettingsScreen() {
     </SafeAreaView>
   );
 
-  function openItem(item: SettingsItem) {
-    if (item.route === '/(tabs)/settings/profile') {
-      router.push('/(tabs)/settings/profile');
-      return;
-    }
-
-    router.push({
-      pathname: '/(tabs)/settings/placeholder',
-      params: item.params,
-    });
-  }
-
-  async function handleLogout() {
-    if (submitting) return;
-    setSubmitting(true);
-    await logout();
-  }
 }
 
 const styles = StyleSheet.create({
