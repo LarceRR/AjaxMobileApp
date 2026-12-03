@@ -14,7 +14,12 @@ export default function SettingsPlaceholderScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ headerTransparent: false }} />
+      <Stack.Screen
+        options={{
+          title: item?.title ?? 'Настройки',
+          headerTransparent: false,
+        }}
+      />
       <View style={styles.container}>
       <View style={[styles.card, { backgroundColor: theme.surface }]}>
         <AppText variant="sectionTitle" color={theme.textPrimary}>
