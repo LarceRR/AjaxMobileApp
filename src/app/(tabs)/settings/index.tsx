@@ -1,9 +1,8 @@
 import { Stack, router } from 'expo-router';
 import { Search, X } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   BackHandler,
   Image,
   Platform,
@@ -33,8 +32,6 @@ export default function SettingsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [avatarHeight, setAvatarHeight] = useState(0);
-  const scrollY = useRef(new Animated.Value(0)).current;
 
   const normalizedQuery = query.trim().toLocaleLowerCase('ru');
   const allItems = settingsGroups.flatMap((group) => group.items);
@@ -62,12 +59,6 @@ export default function SettingsScreen() {
     return () => subscription.remove();
   }, [searchOpen]);
 
-  useEffect(() => {
-    // The main and search views are separate scroll containers.
-    // Reset the animation value when switching between them.
-    scrollY.setValue(0);
-  }, [searchOpen, scrollY]);
-
   async function handleLogout() {
     if (submitting) return;
     setSubmitting(true);
@@ -85,18 +76,6 @@ export default function SettingsScreen() {
       params: item.params,
     });
   }
-
-  const avatarMotionRange = Math.max(1, avatarHeight);
-  const avatarScale = scrollY.interpolate({
-    inputRange: [0, avatarMotionRange],
-    outputRange: [1, 0.96],
-    extrapolate: 'clamp',
-  });
-  const avatarOpacity = scrollY.interpolate({
-    inputRange: [0, avatarMotionRange],
-    outputRange: [1, 0.94],
-    extrapolate: 'clamp',
-  });
 
   const screenOptions = {
     title: user?.displayName || 'Настройки',
@@ -190,39 +169,20 @@ export default function SettingsScreen() {
       )}
     </ScrollView>
   ) : (
-    <Animated.ScrollView
+    <ScrollView
       style={[styles.scroll, { backgroundColor: theme.background }]}
       contentInsetAdjustmentBehavior={
         Platform.OS === 'ios' ? 'automatic' : 'never'
       }
-      onScroll={Animated.event(
-        [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-        { useNativeDriver: true },
-      )}
-      scrollEventThrottle={16}
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.profileHeader}>
-        <Animated.View
-          onLayout={(event) => {
-            const nextHeight = event.nativeEvent.layout.height;
-            setAvatarHeight((currentHeight) =>
-              currentHeight === nextHeight ? currentHeight : nextHeight,
-            );
-          }}
+        <View
           style={[
             styles.avatar,
-            {
-              backgroundColor: theme.surfaceAccent,
-              opacity: Platform.OS === 'ios' ? avatarOpacity : 1,
-              transform: [
-                {
-                  scale: Platform.OS === 'ios' ? avatarScale : 1,
-                },
-              ],
-            },
+            { backgroundColor: theme.surfaceAccent },
           ]}
         >
           <Image
@@ -231,7 +191,7 @@ export default function SettingsScreen() {
             resizeMode="cover"
             accessibilityLabel="Аватар пользователя"
           />
-        </Animated.View>
+        </View>
 
         {user?.username ? (
           <AppText
@@ -272,10 +232,10 @@ export default function SettingsScreen() {
           </AppText>
         )}
       </Pressable>
-    </Animated.ScrollView>
+    </ScrollView>
   );
 
-  const screen = (
+  return (
     <>
       <Stack.Screen options={screenOptions} />
       {Platform.OS === 'ios' ? (
@@ -290,8 +250,6 @@ export default function SettingsScreen() {
       )}
     </>
   );
-
-  return screen;
 }
 
 const styles = StyleSheet.create({
