@@ -21,19 +21,27 @@ export default function SettingsPlaceholderScreen() {
         }}
       />
       <View style={styles.container}>
-      <View style={[styles.card, { backgroundColor: theme.surface }]}>
-        <AppText variant="sectionTitle" color={theme.textPrimary}>
-          {item?.title ?? 'Настройки'}
-        </AppText>
-        {item?.description ? (
-          <AppText variant="bodySmall" color={theme.textSecondary} style={styles.description}>
-            {item.description}
+        <View style={[styles.card, { backgroundColor: theme.surface }]}>
+          <AppText variant="sectionTitle" color={theme.textPrimary}>
+            {item?.title ?? 'Настройки'}
           </AppText>
-        ) : null}
-        <AppText variant="bodySmall" color={theme.textMuted} style={styles.status}>
-          Раздел пока в разработке
-        </AppText>
-      </View>
+          {item?.description ? (
+            <AppText
+              variant="bodySmall"
+              color={theme.textSecondary}
+              style={styles.description}
+            >
+              {item.description}
+            </AppText>
+          ) : null}
+          <AppText
+            variant="bodySmall"
+            color={theme.textMuted}
+            style={styles.status}
+          >
+            Раздел пока в разработке
+          </AppText>
+        </View>
       </View>
     </>
   );
