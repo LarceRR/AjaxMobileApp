@@ -13,7 +13,7 @@ import type {
   StartNewPeriodInput,
 } from './types';
 
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 
 type MetricRow = {
   id: string;
@@ -527,6 +527,48 @@ export async function migrateMetricsDb(db: SQLiteDatabase) {
       END;
     `);
       await db.execAsync('PRAGMA user_version = 2;');
+    });
+  }
+  if (currentVersion < 3) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        DROP INDEX IF EXISTS idx_metrics_outbox_pending_entity;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_metrics_outbox_pending_entity
+          ON metric_sync_outbox(owner_user_id, entity_type, entity_id)
+          WHERE status = 'pending' AND attempts = 0;
+
+        CREATE TRIGGER IF NOT EXISTS trg_metrics_cancel_unsent_children
+        BEFORE DELETE ON metrics
+        WHEN OLD.owner_user_id IS NOT NULL
+          AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+        BEGIN
+          UPDATE metric_sync_outbox
+          SET status = 'resolved', last_error = NULL
+          WHERE owner_user_id = OLD.owner_user_id
+            AND status = 'pending'
+            AND attempts = 0
+            AND (
+              (entity_type = 'period' AND entity_id IN (SELECT id FROM metric_periods WHERE metric_id = OLD.id))
+              OR
+              (entity_type = 'entry' AND entity_id IN (SELECT id FROM metric_entries WHERE metric_id = OLD.id))
+            );
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_metric_periods_cancel_unsent_entries
+        BEFORE DELETE ON metric_periods
+        WHEN OLD.owner_user_id IS NOT NULL
+          AND COALESCE((SELECT suppress_outbox FROM metric_sync_control WHERE id = 1), 0) = 0
+        BEGIN
+          UPDATE metric_sync_outbox
+          SET status = 'resolved', last_error = NULL
+          WHERE owner_user_id = OLD.owner_user_id
+            AND entity_type = 'entry'
+            AND status = 'pending'
+            AND attempts = 0
+            AND entity_id IN (SELECT id FROM metric_entries WHERE period_id = OLD.id);
+        END;
+      `);
+      await db.execAsync('PRAGMA user_version = 3;');
     });
   }
 }

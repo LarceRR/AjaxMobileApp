@@ -17,7 +17,7 @@ The local tables remain:
 - \`metric_periods\`: active and closed tracking periods.
 - \`metric_entries\`: opening, regular, and closing values.
 
-Migration version 2 adds:
+Migration version 3 adds (building on the version 2 ownership/outbox tables):
 - \`owner_user_id\`, \`server_revision\`, \`server_sequence\`, and \`deleted_at\` on each entity table.
 - \`metric_sync_outbox\` for durable pending operations, payload snapshots, retry state, and conflict details.
 - \`metric_sync_state\` for a separate pull cursor per account.
