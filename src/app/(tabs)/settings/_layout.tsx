@@ -6,20 +6,30 @@ export default function SettingsLayout() {
   const colorScheme = useColorScheme();
   const theme = colorScheme === 'dark' ? themes.dark : themes.light;
 
+  const androidHeaderOptions =
+    Platform.OS === 'android'
+      ? {
+          headerStyle: { backgroundColor: theme.background },
+          headerTitleAlign: 'left' as const,
+          headerTitleStyle: {
+            color: theme.textPrimary,
+            fontSize: 28,
+            fontWeight: '600' as const,
+            letterSpacing: -0.3,
+          },
+        }
+      : {};
+
   return (
     <Stack
       screenOptions={{
         headerBackButtonDisplayMode: 'minimal',
         headerTintColor: theme.primary,
-        headerTitleStyle: { color: theme.textPrimary },
-        headerStyle: { backgroundColor: theme.background },
         contentStyle: { backgroundColor: theme.background },
-        headerBlurEffect: Platform.OS === 'ios' ? 'systemMaterial' : undefined,
-        headerShadowVisible: false,
-        headerLargeTitleEnabled: Platform.OS === 'ios',
+        ...androidHeaderOptions,
       }}
     >
-      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="index" />
       <Stack.Screen name="profile" options={{ title: 'Мой профиль' }} />
       <Stack.Screen name="placeholder" options={{ title: 'Настройки' }} />
     </Stack>
