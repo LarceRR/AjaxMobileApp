@@ -20,6 +20,7 @@ type Props = {
   dynamicPoints: readonly ChartPoint[];
   theme: ThemeColors;
   color: string;
+  onInteractionChange?: (active: boolean) => void;
 };
 
 const GRANULARITIES: { id: CounterUsageGranularity; label: string }[] = [
@@ -34,12 +35,13 @@ export function CounterAnalytics({
   dynamicPoints,
   theme,
   color,
+  onInteractionChange,
 }: Props) {
   const [chartType, setChartType] = useState<'dynamic' | 'difference'>('difference');
-  const [selectedDynamicIndex, setSelectedDynamicIndex] = useState(0);
+  const [selectedDynamicIndex, setSelectedDynamicIndex] = useState(-1);
   const [granularity, setGranularity] = useState<CounterUsageGranularity>('year');
   const [anchor, setAnchor] = useState(() => startOfGranularity(new Date(), 'year'));
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
   const samples = useMemo(() => getCounterUsageSamples(entries), [entries]);
 
   const range = useMemo(
@@ -61,9 +63,13 @@ export function CounterAnalytics({
     shiftAnchor(anchor, granularity, -1),
     granularity,
   );
-  const selectedChartPoint = chartPoints[
-    Math.min(selectedIndex, Math.max(chartPoints.length - 1, 0))
-  ];
+  const chartIndex = selectedIndex < 0
+    ? Math.max(0, chartPoints.length - 1)
+    : Math.min(selectedIndex, Math.max(chartPoints.length - 1, 0));
+  const selectedChartPoint = chartPoints[chartIndex];
+  const dynamicIndex = selectedDynamicIndex < 0
+    ? Math.max(0, dynamicPoints.length - 1)
+    : Math.min(selectedDynamicIndex, Math.max(dynamicPoints.length - 1, 0));
 
   const earliestEntry = entries.reduce<Date | null>((earliest, entry) => {
     const date = new Date(entry.occurredAt);
@@ -79,12 +85,12 @@ export function CounterAnalytics({
   function changeGranularity(next: CounterUsageGranularity) {
     setGranularity(next);
     setAnchor(startOfGranularity(anchor, next));
-    setSelectedIndex(0);
+    setSelectedIndex(-1);
   }
 
   function shiftPeriod(amount: number) {
     setAnchor(shiftAnchor(anchor, granularity, amount));
-    setSelectedIndex(0);
+    setSelectedIndex(-1);
   }
 
   return (
@@ -131,14 +137,14 @@ export function CounterAnalytics({
                   {formatScaledValue(
                     Math.round(
                       dynamicPoints[
-                        Math.min(selectedDynamicIndex, dynamicPoints.length - 1)
+                        dynamicIndex
                       ].value * 10 ** metric.precision,
                     ),
                     metric,
                   )}
                 </AppText>
                 <AppText variant="caption" color={theme.textMuted}>
-                  {dynamicPoints[Math.min(selectedDynamicIndex, dynamicPoints.length - 1)].label}
+                  {dynamicPoints[dynamicIndex].label}
                 </AppText>
               </View>
             ) : null}
@@ -146,11 +152,9 @@ export function CounterAnalytics({
           <SmoothAreaChart
             points={dynamicPoints}
             color={color}
-            selectedIndex={Math.min(
-              selectedDynamicIndex,
-              Math.max(dynamicPoints.length - 1, 0),
-            )}
+            selectedIndex={dynamicIndex}
             onSelectIndex={setSelectedDynamicIndex}
+            onInteractionChange={onInteractionChange}
           />
           <AppText variant="micro" color={theme.textMuted} style={styles.note}>
             График показывает само показание счётчика, поэтому линия обычно растёт.
@@ -264,8 +268,9 @@ export function CounterAnalytics({
       <SmoothAreaChart
         points={chartPoints}
         color={color}
-        selectedIndex={Math.min(selectedIndex, Math.max(chartPoints.length - 1, 0))}
+        selectedIndex={chartIndex}
         onSelectIndex={setSelectedIndex}
+        onInteractionChange={onInteractionChange}
       />
       <AppText variant="micro" color={theme.textMuted} style={styles.note}>
         Расход считается между соседними показаниями. Разница относится к календарному месяцу даты нового показания; период учёта счётчика на группировку не влияет.

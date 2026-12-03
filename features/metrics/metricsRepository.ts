@@ -808,8 +808,8 @@ export async function createMetricEntry(
   }>('SELECT mode, precision, updated_at FROM metrics WHERE id = ? AND owner_user_id = ? AND archived_at IS NULL', input.metricId, userId);
   if (!metric) throw new Error('Показатель не найден или находится в архиве.');
 
-  const period = await db.getFirstAsync<{ id: string; entry_count: number }>(
-    `SELECT id,
+  const period = await db.getFirstAsync<{ id: string; started_at: string; entry_count: number }>(
+    `SELECT id, started_at,
        (SELECT COUNT(*) FROM metric_entries e WHERE e.period_id = metric_periods.id AND e.owner_user_id = metric_periods.owner_user_id) AS entry_count
      FROM metric_periods
      WHERE metric_id = ? AND owner_user_id = ? AND status = 'active'
@@ -824,16 +824,23 @@ export async function createMetricEntry(
   if (metric.mode !== 'measurement' && valueScaled < 0) {
     throw new Error('Для счётчика и денежной операции значение не может быть отрицательным.');
   }
+  const now = new Date().toISOString();
+  const occurredAtDate = new Date(input.occurredAt ?? now);
+  if (!Number.isFinite(occurredAtDate.getTime())) throw new Error('Укажите корректную дату записи.');
+
   if (metric.mode === 'counter') {
-    const occurredAt = input.occurredAt ?? new Date().toISOString();
-    const instant = new Date(occurredAt).getTime();
-    if (!Number.isFinite(instant)) throw new Error('Укажите корректную дату записи.');
+    const instant = occurredAtDate.getTime();
+    const periodStart = new Date(period.started_at).getTime();
+    if (Number.isFinite(periodStart) && instant < periodStart) {
+      throw new Error('Дата показания не может быть раньше начала текущего периода.');
+    }
     const rows = await db.getAllAsync<{ value_scaled: number; occurred_at: string; created_at: string }>(
       `SELECT value_scaled, occurred_at, created_at
        FROM metric_entries
-       WHERE metric_id = ? AND owner_user_id = ?
+       WHERE metric_id = ? AND period_id = ? AND owner_user_id = ?
        ORDER BY occurred_at ASC, created_at ASC`,
       input.metricId,
+      period.id,
       userId,
     );
     const previousRows = rows.filter((row) => new Date(row.occurred_at).getTime() <= instant);
@@ -847,7 +854,6 @@ export async function createMetricEntry(
     }
   }
 
-  const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {
     await insertEntry(db, {
       id: createId(),
@@ -855,7 +861,7 @@ export async function createMetricEntry(
       metricId: input.metricId,
       periodId: period.id,
       valueScaled,
-      occurredAt: input.occurredAt ?? now,
+      occurredAt: occurredAtDate.toISOString(),
       kind: metric.mode !== 'event' && period.entry_count === 0 ? 'opening' : 'regular',
       direction: metric.mode === 'event' ? input.direction ?? 'expense' : null,
       note: input.note?.trim() || (metric.mode !== 'event' && period.entry_count === 0 ? 'Начальное значение периода' : null),
@@ -1172,8 +1178,12 @@ export async function updateMetricEntry(
     occurred_at: string;
     kind: 'opening' | 'regular' | 'closing';
     period_id: string;
+    period_started_at: string;
   }>(
-    'SELECT value_scaled, occurred_at, kind, period_id FROM metric_entries WHERE id = ? AND metric_id = ? AND owner_user_id = ?',
+    `SELECT e.value_scaled, e.occurred_at, e.kind, e.period_id, p.started_at AS period_started_at
+     FROM metric_entries e
+     INNER JOIN metric_periods p ON p.id = e.period_id AND p.metric_id = e.metric_id AND p.owner_user_id = e.owner_user_id
+     WHERE e.id = ? AND e.metric_id = ? AND e.owner_user_id = ?`,
     entryId,
     metricId,
     userId,
@@ -1205,9 +1215,14 @@ export async function updateMetricEntry(
   if (!Number.isFinite(occurredAt.getTime())) throw new Error('Укажите корректную дату записи.');
 
   if (metric.mode === 'counter') {
+    const periodStart = new Date(current.period_started_at).getTime();
+    if (Number.isFinite(periodStart) && occurredAt.getTime() < periodStart) {
+      throw new Error('Дата показания не может быть раньше начала периода.');
+    }
     const rows = await db.getAllAsync<{ value_scaled: number; occurred_at: string; created_at: string }>(
-      'SELECT value_scaled, occurred_at, created_at FROM metric_entries WHERE metric_id = ? AND owner_user_id = ? AND id != ? ORDER BY occurred_at ASC, created_at ASC',
+      'SELECT value_scaled, occurred_at, created_at FROM metric_entries WHERE metric_id = ? AND period_id = ? AND owner_user_id = ? AND id != ? ORDER BY occurred_at ASC, created_at ASC',
       metricId,
+      current.period_id,
       userId,
       entryId,
     );

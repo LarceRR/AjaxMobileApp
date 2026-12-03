@@ -14,6 +14,7 @@ type SmoothAreaChartProps = {
   color: string;
   selectedIndex: number;
   onSelectIndex: (index: number) => void;
+  onInteractionChange?: (active: boolean) => void;
 };
 
 export function SmoothAreaChart({
@@ -21,6 +22,7 @@ export function SmoothAreaChart({
   color,
   selectedIndex,
   onSelectIndex,
+  onInteractionChange,
 }: SmoothAreaChartProps) {
   const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [width, setWidth] = useState(0);
@@ -71,11 +73,13 @@ export function SmoothAreaChart({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_event, gestureState) =>
-          Math.abs(gestureState.dx) > 8 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onPanResponderTerminationRequest: () => true,
+        // Claim the touch immediately so the parent ScrollView cannot take over.
+        onStartShouldSetPanResponder: () => points.length > 0,
+        onPanResponderGrant: (event) => {
+          onInteractionChange?.(true);
+          const index = indexFromLocationX(event.nativeEvent.locationX);
+          if (index !== selectedIndex) onSelectIndex(index);
+        },
         onPanResponderMove: (event) => {
           const index = indexFromLocationX(event.nativeEvent.locationX);
           if (index !== selectedIndex) onSelectIndex(index);
@@ -83,9 +87,12 @@ export function SmoothAreaChart({
         onPanResponderRelease: (event) => {
           const index = indexFromLocationX(event.nativeEvent.locationX);
           if (index !== selectedIndex) onSelectIndex(index);
+          onInteractionChange?.(false);
         },
+        onPanResponderTerminate: () => onInteractionChange?.(false),
+        onPanResponderTerminationRequest: () => false,
       }),
-    [indexFromLocationX, onSelectIndex, selectedIndex],
+    [indexFromLocationX, onInteractionChange, onSelectIndex, points.length, selectedIndex],
   );
 
   const selectedPoint =
@@ -94,10 +101,6 @@ export function SmoothAreaChart({
     <View
       style={styles.frame}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      onTouchEnd={(event) => {
-        const index = indexFromLocationX(event.nativeEvent.locationX);
-        if (index !== selectedIndex) onSelectIndex(index);
-      }}
       accessibilityRole="adjustable"
       accessibilityLabel="Интерактивный график"
       accessibilityActions={[

@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -15,18 +17,16 @@ import {
 import { useSQLiteContext } from 'expo-sqlite';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  CalendarDays,
   Check,
-  Clock3,
-  Gauge,
-  MapPin,
+  ChevronDown,
+  ChevronUp,
   MoreHorizontal,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
   X,
 } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
 import { SmoothAreaChart } from '../chart/SmoothAreaChart';
 import type { ChartPoint } from '../chart/types';
 import { CounterAnalytics } from './CounterAnalytics';
@@ -121,8 +121,12 @@ export function MetricDetailsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
-  const [selectedTrendIndex, setSelectedTrendIndex] = useState(0);
+  const [selectedTrendIndex, setSelectedTrendIndex] = useState(-1);
   const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
+  const [openEntryId, setOpenEntryId] = useState<string | null>(null);
+  const [selectedHistoryPeriodId, setSelectedHistoryPeriodId] = useState<string | null>(null);
+  const [periodHistoryOpen, setPeriodHistoryOpen] = useState(false);
+  const [chartInteracting, setChartInteracting] = useState(false);
   const [editingEntry, setEditingEntry] = useState<MetricEntry | null>(null);
   const [metricEditOpen, setMetricEditOpen] = useState(false);
 
@@ -132,6 +136,8 @@ export function MetricDetailsScreen() {
     setError(null);
     try {
       setDetails(await getMetricDetails(db, userId, String(metricId)));
+      setSelectedTrendIndex(-1);
+      setOpenEntryId(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось загрузить показатель.');
     } finally {
@@ -174,12 +180,21 @@ export function MetricDetailsScreen() {
       }));
   }, [currentEntries, metric]);
 
-  const trendIndex = Math.min(selectedTrendIndex, Math.max(0, trendPoints.length - 1));
+  const trendIndex = selectedTrendIndex < 0
+    ? Math.max(0, trendPoints.length - 1)
+    : Math.min(selectedTrendIndex, Math.max(0, trendPoints.length - 1));
   const selectedTrend = trendPoints[trendIndex];
+  const historyEntries = useMemo(() => {
+    const entries = details?.entries ?? [];
+    return selectedHistoryPeriodId
+      ? entries.filter((entry) => entry.periodId === selectedHistoryPeriodId)
+      : entries;
+  }, [details?.entries, selectedHistoryPeriodId]);
 
   const removeEntry = useCallback(async (entryId: string) => {
     if (!metric?.id || !userId) return;
     setDeletingEntryId(entryId);
+    setOpenEntryId(null);
     try {
       await deleteMetricEntry(db, userId, metric.id, entryId);
       void syncNow();
@@ -211,18 +226,6 @@ export function MetricDetailsScreen() {
     ]);
   };
 
-  const showEntryActions = (entry: MetricEntry) => {
-    Alert.alert(
-      'Действия с записью',
-      'Выбери, что нужно сделать.',
-      [
-        { text: 'Отмена', style: 'cancel' },
-        { text: 'Редактировать', onPress: () => setEditingEntry(entry) },
-        { text: 'Удалить', style: 'destructive', onPress: () => confirmDeleteEntry(entry) },
-      ],
-    );
-  };
-
   const showMetricActions = () => {
     if (!metric) return;
     Alert.alert(
@@ -231,6 +234,7 @@ export function MetricDetailsScreen() {
       [
         { text: 'Отмена', style: 'cancel' },
         ...(!metric.archivedAt ? [
+          { text: 'Новый период', onPress: () => setPeriodOpen(true) },
           { text: 'Изменить', onPress: () => setMetricEditOpen(true) },
           { text: 'В архив', onPress: () => { void archiveCurrentMetric(); } },
         ] : []),
@@ -337,25 +341,21 @@ export function MetricDetailsScreen() {
             </View>
             <View style={styles.heroMeta}>
               <AppText variant="caption" color={theme.textMuted}>
-                {metric.mode === 'event' ? 'РАСХОДЫ ЗА МЕСЯЦ' : 'ТЕКУЩЕЕ ЗНАЧЕНИЕ'}
+                {metric.mode === 'event'
+                  ? 'РАСХОДЫ ЗА МЕСЯЦ'
+                  : metric.mode === 'counter'
+                    ? 'ПОСЛЕДНЕЕ ПОКАЗАНИЕ'
+                    : 'ПОСЛЕДНЕЕ ЗНАЧЕНИЕ'}
               </AppText>
               <AppText variant="caption" color={theme.textSecondary}>
-                {metric.activePeriodTitle ?? 'Нет активного периода'}
+                {metric.latestEntryAt ? `Обновлено ${formatDate(metric.latestEntryAt)}` : 'Пока нет записей'}
               </AppText>
             </View>
-            {metric.activePeriodId ? (
-              <View style={[styles.activeDot, { backgroundColor: theme.success }]} />
-            ) : null}
           </View>
           <AppText variant="metricLarge" color={theme.textPrimary} numeric style={styles.heroValue}>
             {metric.mode === 'event'
               ? formatScaledValue(eventTotals?.expenses ?? 0, metric)
               : formatScaledValue(currentValue, metric)}
-          </AppText>
-          <AppText variant="caption" color={theme.textMuted}>
-            {metric.activePeriodStartedAt
-              ? `Учёт с ${formatDate(metric.activePeriodStartedAt)}`
-              : 'Создай новый период, чтобы продолжить учёт'}
           </AppText>
 
           <View style={[styles.heroDivider, { backgroundColor: theme.border }]} />
@@ -412,22 +412,16 @@ export function MetricDetailsScreen() {
               {isEvent ? 'Добавить запись' : metric.mode === 'counter' ? 'Внести показание' : 'Добавить замер'}
             </AppText>
           </Pressable>
-          <Pressable
-            onPress={() => setPeriodOpen(true)}
-            style={[styles.actionButton, styles.secondaryAction, { backgroundColor: theme.surface, borderColor: theme.border }]}
-          >
-            <RefreshCw color={theme.textPrimary} size={17} />
-            <AppText variant="label" color={theme.textPrimary}>Новый период</AppText>
-          </Pressable>
         </View>
 
         {metric.mode === 'counter' ? (
           <CounterAnalytics
             metric={metric}
-            entries={details.entries}
+            entries={currentEntries}
             dynamicPoints={trendPoints}
             theme={theme}
             color={tint}
+            onInteractionChange={setChartInteracting}
           />
         ) : trendPoints.length >= 2 && selectedTrend ? (
           <View style={[styles.trendCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -448,6 +442,7 @@ export function MetricDetailsScreen() {
               color={tint}
               selectedIndex={trendIndex}
               onSelectIndex={setSelectedTrendIndex}
+              onInteractionChange={setChartInteracting}
             />
             <View style={styles.trendFoot}>
               <AppText variant="micro" color={theme.textMuted}>НАЧАЛО</AppText>
@@ -482,143 +477,179 @@ export function MetricDetailsScreen() {
           </View>
         ) : null}
 
-        {metric.activePeriodId ? (
-          <View style={[styles.periodCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={styles.sectionHeader}>
-              <View style={styles.sectionTitleBlock}>
-                <AppText variant="sectionTitle" color={theme.textPrimary}>Текущий период</AppText>
-                <AppText variant="caption" color={theme.textMuted}>Контекст, в котором ведётся учёт</AppText>
-              </View>
-              <View style={[styles.statusBadge, { backgroundColor: theme.success + '20' }]}>
-                <View style={[styles.statusDot, { backgroundColor: theme.success }]} />
-                <AppText variant="micro" color={theme.success}>АКТИВЕН</AppText>
-              </View>
-            </View>
-            <DetailLine icon={CalendarDays} label="Начало" value={formatDate(metric.activePeriodStartedAt)} theme={theme} />
-            {activePeriod?.locationLabel ? (
-              <DetailLine icon={MapPin} label="Объект" value={activePeriod.locationLabel ?? ''} theme={theme} />
-            ) : null}
-            {activePeriod?.meterSerialNumber ? (
-              <DetailLine icon={Gauge} label="Счётчик" value={activePeriod.meterSerialNumber ?? ''} theme={theme} />
-            ) : null}up
-          </View>
-        ) : null}
-
         <View style={styles.section}>
-          <View style={styles.sectionHeader}>
+          <Pressable
+            style={styles.historyToggle}
+            onPress={() => setPeriodHistoryOpen((open) => !open)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: periodHistoryOpen }}
+          >
             <View style={styles.sectionTitleBlock}>
-              <AppText variant="sectionTitle" color={theme.textPrimary}>История периодов</AppText>
-              <AppText variant="caption" color={theme.textMuted}>Смена адреса и приборов учёта</AppText>
+              <AppText variant="sectionTitle" color={theme.textPrimary}>История учёта</AppText>
+              <AppText variant="caption" color={theme.textMuted}>
+                {details.periods.length} {details.periods.length === 1 ? 'этап' : 'этапа'}
+              </AppText>
             </View>
-            <AppText variant="caption" color={theme.textMuted}>{details.periods.length}</AppText>
-          </View>
-          {details.periods.length === 0 ? (
-            <AppText variant="caption" color={theme.textMuted}>Периоды ещё не созданы.</AppText>
-          ) : details.periods.map((period, index) => {
-            const openingEntry = details.entries.find((entry) => entry.periodId === period.id && entry.kind === 'opening');
-            const closingEntry = details.entries.find((entry) => entry.periodId === period.id && entry.kind === 'closing');
-            return (
-              <View key={period.id} style={[styles.historyPeriod, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                <View style={styles.periodHeading}>
-                  <View style={styles.periodHeadingText}>
-                    <AppText variant="label" color={theme.textPrimary}>{period.title}</AppText>
-                    <AppText variant="caption" color={theme.textMuted}>{getReasonLabel(period.reason)}</AppText>
+            {periodHistoryOpen
+              ? <ChevronUp color={theme.textSecondary} size={19} />
+              : <ChevronDown color={theme.textSecondary} size={19} />}
+          </Pressable>
+          {periodHistoryOpen ? (
+            <View style={[styles.periodHistoryList, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              {details.periods.map((period, index) => {
+                const openingEntry = details.entries.find((entry) => entry.periodId === period.id && entry.kind === 'opening');
+                const closingEntry = details.entries.find((entry) => entry.periodId === period.id && entry.kind === 'closing');
+                const metadata = [
+                  period.locationLabel,
+                  period.meterSerialNumber ? `№ ${period.meterSerialNumber}` : null,
+                  period.note,
+                ].filter(Boolean).join(' · ');
+                return (
+                  <View
+                    key={period.id}
+                    style={[
+                      styles.historyPeriodRow,
+                      index < details.periods.length - 1 && { borderBottomColor: theme.border },
+                    ]}
+                  >
+                    <View style={styles.historyPeriodMain}>
+                      <View style={styles.periodHeading}>
+                        <View style={styles.periodHeadingText}>
+                          <AppText variant="label" color={theme.textPrimary}>{getReasonLabel(period.reason)}</AppText>
+                          <AppText variant="caption" color={theme.textMuted}>
+                            {formatDate(period.startedAt)}{period.endedAt ? ` — ${formatDate(period.endedAt)}` : ''}
+                          </AppText>
+                        </View>
+                        <View style={[styles.statusBadge, { backgroundColor: period.status === 'active' ? theme.success + '18' : theme.surfaceAccent }]}>
+                          <AppText variant="micro" color={period.status === 'active' ? theme.success : theme.textMuted}>
+                            {period.status === 'active' ? 'АКТИВЕН' : 'ЗАВЕРШЁН'}
+                          </AppText>
+                        </View>
+                      </View>
+                      {metadata ? (
+                        <AppText variant="micro" color={theme.textMuted} numberOfLines={2}>{metadata}</AppText>
+                      ) : null}
+                      <View style={styles.periodValues}>
+                        <View style={styles.periodValueBlock}>
+                          <AppText variant="micro" color={theme.textMuted}>НАЧАЛО</AppText>
+                          <AppText variant="label" color={theme.textPrimary} numeric>
+                            {openingEntry ? formatScaledValue(openingEntry.valueScaled, metric) : '—'}
+                          </AppText>
+                        </View>
+                        <View style={styles.periodValueBlock}>
+                          <AppText variant="micro" color={theme.textMuted}>ОКОНЧАНИЕ</AppText>
+                          <AppText variant="label" color={theme.textPrimary} numeric>
+                            {closingEntry ? formatScaledValue(closingEntry.valueScaled, metric) : '—'}
+                          </AppText>
+                        </View>
+                      </View>
+                    </View>
                   </View>
-                  <View style={[styles.statusBadge, { backgroundColor: period.status === 'active' ? theme.success + '20' : theme.surfaceAccent }]}>
-                    <AppText variant="micro" color={period.status === 'active' ? theme.success : theme.textMuted}>
-                      {period.status === 'active' ? 'ТЕКУЩИЙ' : 'ЗАВЕРШЁН'}
-                    </AppText>
-                  </View>
-                </View>
-                <AppText variant="caption" color={theme.textSecondary}>
-                  {formatDate(period.startedAt)}{period.endedAt ? ` — ${formatDate(period.endedAt)}` : ' — по настоящее время'}
-                </AppText>
-                {period.locationLabel ? <AppText variant="caption" color={theme.textSecondary}>{period.locationLabel}</AppText> : null}
-                <View style={[styles.periodValues, { borderTopColor: theme.border }]}>
-                  <View style={styles.periodValueBlock}>
-                    <AppText variant="micro" color={theme.textMuted}>НАЧАЛЬНОЕ</AppText>
-                    <AppText variant="label" color={theme.textPrimary} numeric>
-                      {openingEntry ? formatScaledValue(openingEntry.valueScaled, metric) : 'Не указано'}
-                    </AppText>
-                  </View>
-                  <View style={styles.periodValueBlock}>
-                    <AppText variant="micro" color={theme.textMuted}>ФИНАЛЬНОЕ</AppText>
-                    <AppText variant="label" color={theme.textPrimary} numeric>
-                      {closingEntry ? formatScaledValue(closingEntry.valueScaled, metric) : period.status === 'closed' ? 'Не записано' : '—'}
-                    </AppText>
-                  </View>
-                </View>
-                {period.note ? <AppText variant="caption" color={theme.textMuted}>{period.note}</AppText> : null}
-              </View>
-            );
-          })}
+                );
+              })}
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <View style={styles.sectionTitleBlock}>
-              <AppText variant="sectionTitle" color={theme.textPrimary}>История записей</AppText>
-              <AppText variant="caption" color={theme.textMuted}>Последние изменения показателя</AppText>
-            </View>
-            <AppText variant="caption" color={theme.textMuted}>{details.entries.length}</AppText>
+            <AppText variant="sectionTitle" color={theme.textPrimary}>История записей</AppText>
+            <AppText variant="caption" color={theme.textMuted}>{historyEntries.length}</AppText>
           </View>
-          {details.entries.length === 0 ? (
+
+          {details.periods.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.historyFilters}
+            >
+              <Pressable
+                onPress={() => setSelectedHistoryPeriodId(null)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedHistoryPeriodId === null }}
+                style={[
+                  styles.historyFilterChip,
+                  {
+                    backgroundColor: selectedHistoryPeriodId === null ? theme.surfaceAccent : theme.surface,
+                    borderColor: selectedHistoryPeriodId === null ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <AppText variant="caption" color={selectedHistoryPeriodId === null ? theme.textPrimary : theme.textMuted}>
+                  Все
+                </AppText>
+              </Pressable>
+              {details.periods.map((period) => {
+                const selected = selectedHistoryPeriodId === period.id;
+                return (
+                  <Pressable
+                    key={period.id}
+                    onPress={() => setSelectedHistoryPeriodId(period.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={[
+                      styles.historyFilterChip,
+                      {
+                        backgroundColor: selected ? theme.surfaceAccent : theme.surface,
+                        borderColor: selected ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <AppText variant="caption" color={selected ? theme.textPrimary : theme.textMuted}>
+                      {period.status === 'active' ? 'Текущий' : getReasonLabel(period.reason)}
+                    </AppText>
+                    <AppText variant="micro" color={theme.textMuted}>
+                      {formatDate(period.startedAt, { day: 'numeric', month: 'short' })}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
+          {historyEntries.length === 0 ? (
             <View style={[styles.emptyHistory, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <AppText variant="bodySmall" color={theme.textSecondary}>Записей пока нет</AppText>
-              <AppText variant="caption" color={theme.textMuted}>Добавь первое значение, чтобы начать историю.</AppText>
+              <AppText variant="bodySmall" color={theme.textSecondary}>
+                {selectedHistoryPeriodId ? 'В этом периоде записей пока нет' : 'Записей пока нет'}
+              </AppText>
             </View>
           ) : (
             <View style={[styles.entryList, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              {details.entries.slice(0, 30).map((entry, index) => (
-                <View key={entry.id}>
-                  {index > 0 ? <View style={[styles.separator, { backgroundColor: theme.border }]} /> : null}
-                  <Pressable
-                    style={styles.entryRow}
-                    onLongPress={() => showEntryActions(entry)}
-                    delayLongPress={350}
-                    accessibilityRole="button"
-                    accessibilityHint="Удерживайте, чтобы редактировать или удалить запись"
-                  >
-                    <View style={[styles.entryDot, { backgroundColor: entry.kind === 'opening' ? theme.info : entry.kind === 'closing' ? theme.warn : tint }]} />
-                    <View style={styles.entryMain}>
-                      <AppText variant="label" color={theme.textPrimary}>
-                        {entry.kind === 'opening' ? 'Начальное значение' : entry.kind === 'closing' ? 'Финальное показание' : entry.direction === 'income' ? 'Доход' : entry.direction === 'expense' ? 'Расход' : 'Запись'}
-                      </AppText>
-                      <AppText variant="caption" color={theme.textMuted}>
-                        {formatDate(entry.occurredAt, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                        {entry.categoryId ? ` · ${entry.categoryId}` : ''}{entry.note ? ` · ${entry.note}` : ''}
-                      </AppText>
-                      <AppText variant="micro" color={theme.textMuted}>{details.periods.find((period) => period.id === entry.periodId)?.title ?? 'Период'}</AppText>
-                    </View>
-                    <View style={styles.entryTrailing}>
-                      <AppText variant="label" color={theme.textPrimary} numeric>
-                        {formatScaledValue(entry.valueScaled, metric)}
-                      </AppText>
-                      {deletingEntryId === entry.id ? (
-                        <ActivityIndicator size="small" color={theme.error} />
-                      ) : (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Удалить запись"
-                          disabled={deletingEntryId !== null}
-                          onPress={() => confirmDeleteEntry(entry)}
-                          hitSlop={6}
-                          style={[
-                            styles.deleteEntryButton,
-                            {
-                              backgroundColor: theme.surfaceAccent,
-                              borderColor: theme.border,
-                              opacity: deletingEntryId !== null ? 0.45 : 1,
-                            },
-                          ]}
-                        >
-                          <Trash2 size={16} color={theme.error} />
-                        </Pressable>
-                      )}
-                    </View>
-                  </Pressable>
-                </View>
-              ))}
+              {historyEntries.map((entry, index) => {
+                const title = entry.kind === 'opening'
+                  ? 'Начальное значение'
+                  : entry.kind === 'closing'
+                    ? 'Финальное показание'
+                    : entry.direction === 'income'
+                      ? 'Доход'
+                      : entry.direction === 'expense'
+                        ? 'Расход'
+                        : 'Запись';
+                const subtitle = [
+                  formatDate(entry.occurredAt, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+                  entry.categoryId,
+                  entry.note,
+                ].filter(Boolean).join(' · ');
+                return (
+                  <View key={entry.id}>
+                    <SwipeableEntryRow
+                      entryId={entry.id}
+                      title={title}
+                      subtitle={subtitle}
+                      value={formatScaledValue(entry.valueScaled, metric)}
+                      theme={theme}
+                      isOpen={openEntryId === entry.id}
+                      isDeleting={deletingEntryId === entry.id}
+                      onOpenChange={setOpenEntryId}
+                      onEdit={() => setEditingEntry(entry)}
+                      onDelete={() => confirmDeleteEntry(entry)}
+                    />
+                    {index < historyEntries.length - 1
+                      ? <View style={[styles.separator, { backgroundColor: theme.border }]} />
+                      : null}
+                  </View>
+                );
+              })}
             </View>
           )}
         </View>
@@ -637,6 +668,7 @@ export function MetricDetailsScreen() {
         options={{
           title: metric.name,
           headerLargeTitleEnabled: false,
+          gestureEnabled: !chartInteracting,
           headerRight: () => (
             <Pressable
               onPress={showMetricActions}
@@ -712,6 +744,7 @@ export function MetricDetailsScreen() {
             });
             void syncNow();
             setEditingEntry(null);
+            setOpenEntryId(null);
             await refresh();
           }}
         />
@@ -737,22 +770,126 @@ export function MetricDetailsScreen() {
   );
 }
 
-function DetailLine({
-  icon: Icon,
-  label,
+const ENTRY_ACTION_WIDTH = 144;
+
+function SwipeableEntryRow({
+  entryId,
+  title,
+  subtitle,
   value,
   theme,
+  isOpen,
+  isDeleting,
+  onOpenChange,
+  onEdit,
+  onDelete,
 }: {
-  icon: LucideIcon;
-  label: string;
+  entryId: string;
+  title: string;
+  subtitle: string;
   value: string;
   theme: ThemeColors;
+  isOpen: boolean;
+  isDeleting: boolean;
+  onOpenChange: (entryId: string | null) => void;
+  onEdit: () => void;
+  onDelete: () => void;
 }) {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const startX = useRef(0);
+
+  useEffect(() => {
+    Animated.spring(translateX, {
+      toValue: isOpen ? -ENTRY_ACTION_WIDTH : 0,
+      useNativeDriver: true,
+      damping: 24,
+      stiffness: 230,
+      mass: 0.8,
+    }).start();
+  }, [isOpen, translateX]);
+
+  const panResponder = useMemo(
+    () => PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gestureState) => {
+        const horizontal = Math.abs(gestureState.dx) > 10
+          && Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.2;
+        return horizontal && (gestureState.dx < 0 || isOpen);
+      },
+      onPanResponderGrant: () => {
+        startX.current = isOpen ? -ENTRY_ACTION_WIDTH : 0;
+        translateX.stopAnimation();
+      },
+      onPanResponderMove: (_event, gestureState) => {
+        const next = Math.max(
+          -ENTRY_ACTION_WIDTH,
+          Math.min(0, startX.current + gestureState.dx),
+        );
+        translateX.setValue(next);
+      },
+      onPanResponderRelease: (_event, gestureState) => {
+        const position = startX.current + gestureState.dx;
+        let shouldOpen = position <= -(ENTRY_ACTION_WIDTH * 0.45);
+        if (gestureState.vx < -0.45) shouldOpen = true;
+        if (gestureState.vx > 0.45) shouldOpen = false;
+        onOpenChange(shouldOpen ? entryId : null);
+      },
+      onPanResponderTerminate: () => onOpenChange(null),
+      onPanResponderTerminationRequest: () => false,
+    }),
+    [entryId, isOpen, onOpenChange, translateX],
+  );
+
   return (
-    <View style={styles.detailLine}>
-      <Icon color={theme.iconMuted} size={16} />
-      <AppText variant="caption" color={theme.textMuted} style={styles.detailLabel}>{label}</AppText>
-      <AppText variant="label" color={theme.textPrimary} style={styles.detailValue} numberOfLines={2}>{value}</AppText>
+    <View style={styles.entrySwipeItem}>
+      <View style={styles.entryActions} pointerEvents={isOpen ? 'auto' : 'none'}>
+        <Pressable
+          onPress={() => {
+            onOpenChange(null);
+            onEdit();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Редактировать запись"
+          style={[styles.entryActionButton, { backgroundColor: theme.surfaceAccent }]}
+        >
+          <Pencil size={17} color={theme.textPrimary} />
+          <AppText variant="micro" color={theme.textPrimary}>Изменить</AppText>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            onOpenChange(null);
+            onDelete();
+          }}
+          disabled={isDeleting}
+          accessibilityRole="button"
+          accessibilityLabel="Удалить запись"
+          style={[styles.entryActionButton, { backgroundColor: theme.error + '18' }]}
+        >
+          {isDeleting
+            ? <ActivityIndicator size="small" color={theme.error} />
+            : <Trash2 size={17} color={theme.error} />}
+          <AppText variant="micro" color={theme.error}>Удалить</AppText>
+        </Pressable>
+      </View>
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[
+          styles.entryRow,
+          {
+            backgroundColor: theme.surface,
+            transform: [{ translateX }],
+          },
+        ]}
+        accessibilityLabel={`${title}. ${subtitle}. ${value}`}
+        accessibilityHint="Смахните влево, чтобы изменить или удалить запись"
+      >
+        <View style={styles.entryMain}>
+          <AppText variant="label" color={theme.textPrimary} numberOfLines={1}>{title}</AppText>
+          <AppText variant="caption" color={theme.textMuted} numberOfLines={2}>{subtitle}</AppText>
+        </View>
+        <AppText variant="label" color={theme.textPrimary} numeric style={styles.entryValue}>
+          {value}
+        </AppText>
+      </Animated.View>
     </View>
   );
 }
@@ -1276,15 +1413,12 @@ const styles = StyleSheet.create({
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   largeIcon: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   heroMeta: { flex: 1, gap: 4 },
-  activeDot: { width: 8, height: 8, borderRadius: 4 },
   heroValue: { marginTop: 7 },
   heroDivider: { height: StyleSheet.hairlineWidth, marginTop: 10, marginBottom: 5 },
   statRow: { flexDirection: 'row', gap: 18 },
   statBlock: { flex: 1, gap: 4 },
-  actionsRow: { flexDirection: 'row', gap: 9 },
-  actionButton: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 9 },
-  secondaryAction: { borderWidth: 1 },
-  periodCard: { borderWidth: 1, borderRadius: 18, padding: 15, gap: 13 },
+  actionsRow: { width: '100%' },
+  actionButton: { width: '100%', minHeight: 52, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14 },
   trendCard: { borderWidth: 1, borderRadius: 18, padding: 15, gap: 10 },
   trendValue: { alignItems: 'flex-end', gap: 3 },
   trendFoot: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
@@ -1297,23 +1431,25 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   sectionTitleBlock: { gap: 3, flex: 1 },
   statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 5 },
-  statusDot: { width: 6, height: 6, borderRadius: 3 },
-  detailLine: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  detailLabel: { width: 88 },
-  detailValue: { flex: 1, textAlign: 'right' },
-  historyPeriod: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8 },
+  historyToggle: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  periodHistoryList: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 14 },
+  historyPeriodRow: { paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
+  historyPeriodMain: { gap: 8 },
   periodHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  periodHeadingText: { flex: 1, gap: 2 },
-  periodValues: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 12 },
-  periodValueBlock: { flex: 1, gap: 4 },
+  periodHeadingText: { flex: 1, gap: 3 },
+  periodValues: { flexDirection: 'row', gap: 18 },
+  periodValueBlock: { flex: 1, gap: 3 },
   emptyHistory: { borderWidth: 1, borderRadius: 16, padding: 18, gap: 5 },
-  entryList: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 13 },
-  entryRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
-  entryDot: { width: 8, height: 8, borderRadius: 4 },
-  entryMain: { flex: 1, minWidth: 0, gap: 3 },
-  entryTrailing: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  deleteEntryButton: { width: 32, height: 32, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  separator: { height: StyleSheet.hairlineWidth, marginLeft: 18 },
+  historyFilters: { flexDirection: 'row', gap: 7, paddingBottom: 2 },
+  historyFilterChip: { minHeight: 38, borderRadius: 11, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 6, justifyContent: 'center', gap: 1 },
+  entryList: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  entrySwipeItem: { minHeight: 70, overflow: 'hidden' },
+  entryActions: { position: 'absolute', top: 0, right: 0, bottom: 0, width: ENTRY_ACTION_WIDTH, flexDirection: 'row' },
+  entryActionButton: { width: ENTRY_ACTION_WIDTH / 2, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  entryRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 14, paddingVertical: 10 },
+  entryMain: { flex: 1, minWidth: 0, gap: 4 },
+  entryValue: { maxWidth: '42%', textAlign: 'right' },
+  separator: { height: StyleSheet.hairlineWidth, marginHorizontal: 13 },
   secondaryButton: { paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
   modalSheet: { maxHeight: '94%', minHeight: '52%', borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: 'hidden' },
