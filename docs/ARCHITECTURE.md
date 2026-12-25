@@ -42,26 +42,24 @@ Sources/Hello/
 │   ├── HelloApp.swift
 │   ├── AppRootView.swift
 │   └── Navigation/
-│       ├── AppTab.swift
-│       └── AppRoute.swift
+│       └── AppTab.swift
 │
 ├── Features/
 │   ├── Home/
 │   │   └── Presentation/
-│   │       ├── HomeScreen.swift
-│   │       └── Components/
+│   │       └── HomeScreen.swift
 │   ├── Rooms/
 │   │   └── Presentation/
+│   │       └── RoomsScreen.swift
 │   ├── Devices/
 │   │   └── Presentation/
-│   ├── Scenes/
-│   │   └── Presentation/
+│   │       └── DevicesScreen.swift
 │   ├── Automations/
 │   │   └── Presentation/
-│   ├── Activity/
-│   │   └── Presentation/
+│   │       └── AutomationsScreen.swift
 │   └── Settings/
 │       └── Presentation/
+│           └── SettingsScreen.swift
 │
 ├── Shared/
 │   ├── UI/
@@ -75,7 +73,7 @@ Sources/Hello/
     └── Integrations/
 ```
 
-The feature names above are candidates, not a committed product navigation specification. Create only the features that the product brief confirms.
+The five features shown above are the current navigation scaffold. They are intentionally thin and contain only heading screens. Do not create additional features such as Scenes or Activity until their product role is confirmed.
 
 A feature starts simple. When it becomes non-trivial, expand that feature locally:
 
@@ -177,15 +175,17 @@ Keep one source of truth. Derive values when they can be computed instead of sto
 
 Prefer native SwiftUI navigation:
 
-- Use `TabView` for confirmed top-level destinations that users switch between persistently.
-- Use a separate `NavigationStack` inside a tab when that tab has its own drill-down flow.
-- Use `NavigationLink` for user-driven transitions and `navigationDestination` for typed destinations.
-- Use a small `Hashable` route enum when programmatic navigation is genuinely needed.
+- The initial iPhone shell uses five native `TabView` destinations: Дом, Комнаты, Устройства, Автоматизации, and Настройки.
+- Each top-level tab is wrapped in its own `NavigationStack`, so future drill-down flows can remain independent when users switch tabs.
+- Tab identity, labels, and SF Symbols are defined in `App/Navigation/AppTab.swift`; the root composition lives in `App/AppRootView.swift`.
+- Keep feature screens inside their feature folders. Do not put feature page implementations into the app root.
+- Use `NavigationLink` for user-driven transitions and `navigationDestination` for typed destinations when detail flows are added.
+- Add a small `Hashable` route enum only when programmatic navigation is genuinely needed. There is no route enum yet because the current pages have no detail destinations.
 - Prefer a typed collection for a homogeneous navigation path. Use `NavigationPath` only when a heterogeneous path is actually needed.
 - Pass stable identifiers or route values, not large mutable domain objects, through navigation state.
-- Keep navigation definitions and root composition under `App/Navigation`; feature screens remain inside their feature.
+- Do not build a custom hamburger/sidebar menu merely because a web app might use one; use native platform navigation unless product requirements justify another pattern.
 
-The exact tab count, labels, icons, and destination hierarchy are product decisions still to be confirmed. Do not build a custom hamburger/sidebar menu merely because a web app might use one.
+The five tabs are the initial prototype information architecture, not an irrevocable final taxonomy. Scenes currently sit conceptually within Automations; Activity/History is not in this first shell. Revisit those choices after reviewing the prototype.
 
 ## 7. Data and domain
 

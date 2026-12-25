@@ -6,12 +6,14 @@ AjaxMobileApp is being developed as a **native iOS smart-home application**. The
 
 The current product brief is intentionally small:
 
-- Build the native application foundation.
+- Build a native iOS smart-home application with SwiftUI.
 - Establish a maintainable feature-oriented source structure.
-- Add a native navigation shell and separate destination screens.
-- The first screen implementations may contain only native headings while the product structure is being agreed.
+- Provide a native bottom tab bar with separate destination screens.
+- Keep the initial destinations as heading-only placeholders while the product experience is being designed.
 
-This repository is an early scaffold, not a finished smart-home product. Do not invent device behavior, backend contracts, integrations, or screens.
+The first navigation scaffold contains five top-level tabs: **Дом**, **Комнаты**, **Устройства**, **Автоматизации**, and **Настройки**. This is the agreed implementation scope for the initial shell, not a claim that the final product information architecture is complete. Scenes are grouped under Automations for now; Activity/History is not part of this first navigation pass.
+
+This repository is still an early scaffold, not a finished smart-home product. Do not invent device behavior, backend contracts, integrations, or screens.
 
 ## Confirmed technical facts
 
@@ -23,12 +25,14 @@ Snapshot of the repository on 2026-12-26:
 - Library product and target: `Hello`
 - Swift tools version declared in `Package.swift`: `6.0`
 - Declared minimum platform: iOS 17.
-- App entry point: `Sources/Hello/HelloApp.swift` (`@main`, `HelloApp: App`).
-- Current root screen: `Sources/Hello/ContentView.swift`.
+- App entry point: `Sources/Hello/App/HelloApp.swift` (`@main`, `HelloApp: App`).
+- App navigation root: `Sources/Hello/App/AppRootView.swift`.
+- Tab identifiers and labels: `Sources/Hello/App/Navigation/AppTab.swift`.
+- Feature screens: `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift`.
 - xtool configuration: `xtool.yml`.
 - Current bundle identifier in `xtool.yml`: `com.example.Hello`.
 
-The current source tree contains only the app entry point and the placeholder root view. There is no established feature, domain, networking, persistence, design-system, or test structure yet.
+The source tree now contains the native navigation shell and five heading-only feature screens. Domain models, networking, persistence, design-system components, and test targets have not yet been introduced.
 
 ## Explicit constraints
 
