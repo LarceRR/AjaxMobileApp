@@ -1,7 +1,6 @@
 #if canImport(UIKit)
 import RealityKit
 import UIKit
-import CoreText
 import simd
 
 private struct FloorPlanBoxMeshBuilder {
@@ -95,6 +94,37 @@ private struct FloorPlanBoxMeshBuilder {
     }
 }
 
+private enum FloorPlanDiscMeshBuilder {
+    static func makeMesh() throws -> MeshResource {
+        let segmentCount = 32
+        var positions: [SIMD3<Float>] = [.zero]
+        var normals: [SIMD3<Float>] = [SIMD3<Float>(0, 1, 0)]
+        var indices: [UInt32] = []
+
+        positions.reserveCapacity(segmentCount + 1)
+        normals.reserveCapacity(segmentCount + 1)
+        indices.reserveCapacity(segmentCount * 3)
+
+        for index in 0..<segmentCount {
+            let angle = 2 * Float.pi * Float(index) / Float(segmentCount)
+            positions.append(SIMD3<Float>(cos(angle), 0, sin(angle)))
+            normals.append(SIMD3<Float>(0, 1, 0))
+        }
+
+        for index in 0..<segmentCount {
+            let current = UInt32(index + 1)
+            let next = UInt32((index + 1) % segmentCount + 1)
+            indices.append(contentsOf: [0, next, current])
+        }
+
+        var descriptor = MeshDescriptor(name: "floor-plan-flat-point")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.primitives = .triangles(indices)
+        return try MeshResource.generate(from: [descriptor])
+    }
+}
+
 @MainActor
 final class HomeFloorPlanSceneController {
     private let rootEntity = Entity()
@@ -107,6 +137,9 @@ final class HomeFloorPlanSceneController {
     private var roomMarkerDiscs: [Int: ModelEntity] = [:]
     private var roomOutlineGroups: [Int: Entity] = [:]
     private var selectedRoomID: Int?
+    private var pendingRoomID: Int? = FloorPlanGeometry.defaultSelectedRoomID
+    private var roomSelectionReady = false
+    private var sceneIsAttached = false
     private var floorAnimation: AnimationPlaybackController?
     private var wallAnimation: AnimationPlaybackController?
     private var outlineAnimation: AnimationPlaybackController?
@@ -122,7 +155,7 @@ final class HomeFloorPlanSceneController {
 
     private static let unitBoxMesh = MeshResource.generateBox(size: 1)
     private static let unitPlaneMesh = MeshResource.generatePlane(width: 1, depth: 1)
-    private static let unitDiscMesh = MeshResource.generateCylinder(height: 1, radius: 0.5)
+    private static let unitDiscMesh = try? FloorPlanDiscMeshBuilder.makeMesh()
     private static let floorHitTestShape = ShapeResource.generateBox(
         size: SIMD3<Float>(repeating: 1)
     )
@@ -196,22 +229,19 @@ final class HomeFloorPlanSceneController {
 
     func install(in arView: ARView) {
         let shouldBuildScene = !hasInstalledScene
+        sceneIsAttached = true
 
         if shouldBuildScene {
             buildGround()
             buildRoomSurfaces()
-            buildWalls()
             buildCornerMarkers()
             buildRoomMarkers()
             buildCameraAndLighting()
-            buildAllRoomOutlines()
 
             rootEntity.addChild(floorGroup)
             rootEntity.addChild(wallGroup)
             rootEntity.addChild(outlineGroup)
             hasInstalledScene = true
-
-            selectRoom(id: FloorPlanGeometry.defaultSelectedRoomID)
         }
 
         rootEntity.removeFromParent()
@@ -288,8 +318,7 @@ final class HomeFloorPlanSceneController {
     }
 
     func stopAnimations() {
-        introAnimationTask?.cancel()
-        introAnimationTask = nil
+        sceneIsAttached = false
 
         floorAnimation?.stop()
         wallAnimation?.stop()
@@ -497,19 +526,39 @@ final class HomeFloorPlanSceneController {
         rootEntity.addChild(light)
     }
 
-    private func buildAllRoomOutlines() {
+    private func prepareRoomOutlines() async {
         for room in FloorPlanGeometry.rooms {
+            if Task.isCancelled { return }
+
             let group = buildRoomOutline(for: room)
-            group.isEnabled = room.id == FloorPlanGeometry.defaultSelectedRoomID
+            group.isEnabled = false
+
+            // Yield between rooms so the floor animation and touch events can render.
+            do {
+                try await Task.sleep(for: .milliseconds(16))
+            } catch {
+                return
+            }
         }
+
+        roomSelectionReady = true
+        let roomID = pendingRoomID ?? FloorPlanGeometry.defaultSelectedRoomID
+        pendingRoomID = nil
+        selectedRoomID = nil
+        selectRoom(id: roomID)
     }
 
     private func selectRoom(id: Int) {
-        guard FloorPlanGeometry.rooms.contains(where: { $0.id == id }),
-              selectedRoomID != id else {
+        guard FloorPlanGeometry.rooms.contains(where: { $0.id == id }) else {
             return
         }
 
+        guard roomSelectionReady else {
+            pendingRoomID = id
+            return
+        }
+
+        guard selectedRoomID != id else { return }
         selectedRoomID = id
 
         for (roomID, highlight) in roomFloorHighlights {
@@ -673,7 +722,7 @@ final class HomeFloorPlanSceneController {
         material: PhysicallyBasedMaterial
     ) -> ModelEntity {
         let entity = ModelEntity(
-            mesh: Self.unitDiscMesh,
+            mesh: Self.unitDiscMesh ?? Self.unitPlaneMesh,
             materials: [material]
         )
         entity.name = name
@@ -714,21 +763,32 @@ final class HomeFloorPlanSceneController {
 
         // Let the floor reach the screen first; walls and the selected outline
         // then rise from it. This is one scheduled phase transition, not a frame loop.
-        introAnimationTask?.cancel()
         introAnimationTask = Task { @MainActor [weak self] in
             do {
-                try await Task.sleep(for: .milliseconds(430))
+                try await Task.sleep(for: .milliseconds(240))
             } catch {
                 return
             }
 
             guard let self else { return }
-            self.animateWallRise()
+            self.buildWalls()
+            await self.prepareRoomOutlines()
+
+            if self.sceneIsAttached {
+                self.animateWallRise()
+            } else {
+                self.wallGroup.scale = SIMD3<Float>(repeating: 1)
+                self.outlineGroup.scale = SIMD3<Float>(repeating: 1)
+            }
+
             self.introAnimationTask = nil
         }
     }
 
     private func animateWallRise() {
+        wallGroup.scale = SIMD3<Float>(1, 0.001, 1)
+        outlineGroup.scale = SIMD3<Float>(1, 0.001, 1)
+
         var wallTarget = wallGroup.transform
         wallTarget.scale = SIMD3<Float>(repeating: 1)
         wallAnimation = wallGroup.move(
