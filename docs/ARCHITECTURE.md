@@ -25,12 +25,14 @@ Introduce boundaries when there is real complexity: external data sources, busin
 
 The repository currently has one SwiftPM library product and one target named `Hello`, declares Swift tools 6.0 and iOS 17, and is built through the existing xtool workflow.
 
-Current source files:
+Current source structure:
 
-- `Sources/Hello/HelloApp.swift` — `@main` app entry point.
-- `Sources/Hello/ContentView.swift` — current root placeholder screen.
+- `Sources/Hello/App/HelloApp.swift` — `@main` app entry point.
+- `Sources/Hello/App/AppRootView.swift` — native tab navigation composition.
+- `Sources/Hello/App/Navigation/AppTab.swift` — tab identity, labels, and system symbols.
+- `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift` — the five heading-only destinations.
 
-There are no existing feature modules, domain models, repositories, networking or persistence layers, shared components, or test targets. The current bundle identifier `com.example.Hello` and package naming are scaffold values; do not rename them without confirming the intended production identity.
+There are no domain models, repositories, networking or persistence layers, shared components, or test targets yet. The current bundle identifier `com.example.Hello` and package naming are scaffold values; do not rename them without confirming the intended production identity.
 
 ## 3. Target source layout
 
