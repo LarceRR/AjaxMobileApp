@@ -4,9 +4,58 @@ import UIKit
 import simd
 
 private struct FloorPlanBoxMeshBuilder {
-    private(set) var positions: [SIMD3<Float>] = []
-    private(set) var normals: [SIMD3<Float>] = []
-    private(set) var indices: [UInt32] = []
+    private static let faces: [(normal: SIMD3<Float>, corners: [SIMD3<Float>])] = [
+        (SIMD3<Float>(0, 0, 1), [
+            SIMD3<Float>(-1, -1, 1),
+            SIMD3<Float>(1, -1, 1),
+            SIMD3<Float>(1, 1, 1),
+            SIMD3<Float>(-1, 1, 1)
+        ]),
+        (SIMD3<Float>(0, 0, -1), [
+            SIMD3<Float>(1, -1, -1),
+            SIMD3<Float>(-1, -1, -1),
+            SIMD3<Float>(-1, 1, -1),
+            SIMD3<Float>(1, 1, -1)
+        ]),
+        (SIMD3<Float>(1, 0, 0), [
+            SIMD3<Float>(1, -1, 1),
+            SIMD3<Float>(1, -1, -1),
+            SIMD3<Float>(1, 1, -1),
+            SIMD3<Float>(1, 1, 1)
+        ]),
+        (SIMD3<Float>(-1, 0, 0), [
+            SIMD3<Float>(-1, -1, -1),
+            SIMD3<Float>(-1, -1, 1),
+            SIMD3<Float>(-1, 1, 1),
+            SIMD3<Float>(-1, 1, -1)
+        ]),
+        (SIMD3<Float>(0, 1, 0), [
+            SIMD3<Float>(-1, 1, 1),
+            SIMD3<Float>(1, 1, 1),
+            SIMD3<Float>(1, 1, -1),
+            SIMD3<Float>(-1, 1, -1)
+        ]),
+        (SIMD3<Float>(0, -1, 0), [
+            SIMD3<Float>(-1, -1, -1),
+            SIMD3<Float>(1, -1, -1),
+            SIMD3<Float>(1, -1, 1),
+            SIMD3<Float>(-1, -1, 1)
+        ])
+    ]
+
+    private(set) var positions: [SIMD3<Float>]
+    private(set) var normals: [SIMD3<Float>]
+    private(set) var indices: [UInt32]
+
+    init(expectedBoxCount: Int = 0) {
+        let boxCount = max(0, expectedBoxCount)
+        positions = []
+        normals = []
+        indices = []
+        positions.reserveCapacity(boxCount * 24)
+        normals.reserveCapacity(boxCount * 24)
+        indices.reserveCapacity(boxCount * 36)
+    }
 
     var isEmpty: Bool { indices.isEmpty }
 
@@ -15,51 +64,14 @@ private struct FloorPlanBoxMeshBuilder {
         size: SIMD3<Float>,
         rotation: simd_quatf
     ) {
-        let half = size / 2
-        let faces: [(normal: SIMD3<Float>, corners: [SIMD3<Float>])] = [
-            (SIMD3<Float>(0, 0, 1), [
-                SIMD3<Float>(-half.x, -half.y, half.z),
-                SIMD3<Float>(half.x, -half.y, half.z),
-                SIMD3<Float>(half.x, half.y, half.z),
-                SIMD3<Float>(-half.x, half.y, half.z)
-            ]),
-            (SIMD3<Float>(0, 0, -1), [
-                SIMD3<Float>(half.x, -half.y, -half.z),
-                SIMD3<Float>(-half.x, -half.y, -half.z),
-                SIMD3<Float>(-half.x, half.y, -half.z),
-                SIMD3<Float>(half.x, half.y, -half.z)
-            ]),
-            (SIMD3<Float>(1, 0, 0), [
-                SIMD3<Float>(half.x, -half.y, half.z),
-                SIMD3<Float>(half.x, -half.y, -half.z),
-                SIMD3<Float>(half.x, half.y, -half.z),
-                SIMD3<Float>(half.x, half.y, half.z)
-            ]),
-            (SIMD3<Float>(-1, 0, 0), [
-                SIMD3<Float>(-half.x, -half.y, -half.z),
-                SIMD3<Float>(-half.x, -half.y, half.z),
-                SIMD3<Float>(-half.x, half.y, half.z),
-                SIMD3<Float>(-half.x, half.y, -half.z)
-            ]),
-            (SIMD3<Float>(0, 1, 0), [
-                SIMD3<Float>(-half.x, half.y, half.z),
-                SIMD3<Float>(half.x, half.y, half.z),
-                SIMD3<Float>(half.x, half.y, -half.z),
-                SIMD3<Float>(-half.x, half.y, -half.z)
-            ]),
-            (SIMD3<Float>(0, -1, 0), [
-                SIMD3<Float>(-half.x, -half.y, -half.z),
-                SIMD3<Float>(half.x, -half.y, -half.z),
-                SIMD3<Float>(half.x, -half.y, half.z),
-                SIMD3<Float>(-half.x, -half.y, half.z)
-            ])
-        ]
+        let halfSize = size * 0.5
 
-        for face in faces {
+        for face in Self.faces {
             let firstIndex = UInt32(positions.count)
             let transformedNormal = rotation.act(face.normal)
 
-            for corner in face.corners {
+            for unitCorner in face.corners {
+                let corner = unitCorner * halfSize
                 positions.append(center + rotation.act(corner))
                 normals.append(transformedNormal)
             }
@@ -296,7 +308,7 @@ final class FloorPlanSceneController {
         )
         rootEntity.addChild(ground)
 
-        var gridMesh = FloorPlanBoxMeshBuilder()
+        var gridMesh = FloorPlanBoxMeshBuilder(expectedBoxCount: 122)
         let identity = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
 
         for index in -30...30 {
@@ -359,9 +371,17 @@ final class FloorPlanSceneController {
         let height = FloorPlanGeometry.wallHeight
         let thickness = FloorPlanGeometry.wallThickness
 
-        var wallMesh = FloorPlanBoxMeshBuilder()
-        var topMesh = FloorPlanBoxMeshBuilder()
-        var jointMesh = FloorPlanBoxMeshBuilder()
+        let endpoints = Set(FloorPlanGeometry.wallSegments.flatMap {
+            [$0.start, $0.end]
+        })
+
+        var wallMesh = FloorPlanBoxMeshBuilder(
+            expectedBoxCount: FloorPlanGeometry.wallSegments.count
+        )
+        var topMesh = FloorPlanBoxMeshBuilder(
+            expectedBoxCount: FloorPlanGeometry.wallSegments.count
+        )
+        var jointMesh = FloorPlanBoxMeshBuilder(expectedBoxCount: endpoints.count)
 
         for segment in FloorPlanGeometry.wallSegments where segment.length > 0.001 {
             appendBar(
@@ -379,10 +399,6 @@ final class FloorPlanSceneController {
                 centerY: height + 0.011
             )
         }
-
-        let endpoints = Set(FloorPlanGeometry.wallSegments.flatMap {
-            [$0.start, $0.end]
-        })
 
         for point in endpoints {
             jointMesh.appendBox(
@@ -481,16 +497,25 @@ final class FloorPlanSceneController {
     }
 
     private func buildRoomOutline(for room: FloorPlanRoom) -> Entity {
-        var faceMesh = FloorPlanBoxMeshBuilder()
-        var haloMesh = FloorPlanBoxMeshBuilder()
-        var midMesh = FloorPlanBoxMeshBuilder()
-        var coreMesh = FloorPlanBoxMeshBuilder()
+        let boundarySegments = FloorPlanGeometry.boundarySegments(for: room)
+        var faceMesh = FloorPlanBoxMeshBuilder(
+            expectedBoxCount: boundarySegments.count
+        )
+        var haloMesh = FloorPlanBoxMeshBuilder(
+            expectedBoxCount: boundarySegments.count * 2 + room.points.count
+        )
+        var midMesh = FloorPlanBoxMeshBuilder(
+            expectedBoxCount: boundarySegments.count * 2
+        )
+        var coreMesh = FloorPlanBoxMeshBuilder(
+            expectedBoxCount: boundarySegments.count * 2 + room.points.count
+        )
 
         let thickness = FloorPlanGeometry.wallThickness
         let upperGlowY = FloorPlanGeometry.wallHeight + 0.01
         let lowerGlowY: Float = 0.03
 
-        for segment in FloorPlanGeometry.boundarySegments(for: room) {
+        for segment in boundarySegments {
             appendBar(
                 to: &faceMesh,
                 segment: segment,
