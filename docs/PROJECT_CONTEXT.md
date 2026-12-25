@@ -42,31 +42,30 @@ The source tree now contains the native navigation shell and five heading-only f
 - Prefer Apple's built-in frameworks before adding third-party dependencies.
 - Keep the architecture proportionate to the current stage. Static heading-only screens do not need repositories, use cases, persistence, or a ViewModel merely for appearance.
 
-## Candidate product areas — not yet approved
+## Current navigation scaffold
 
-The following are plausible smart-home areas to consider when defining product navigation:
+The initial top-level destinations are:
 
-- Home / Dashboard
-- Rooms
-- Devices
-- Scenes
-- Automations
-- Activity / History
-- Settings
+1. **Дом** — the primary home overview placeholder.
+2. **Комнаты** — the rooms area placeholder.
+3. **Устройства** — the device catalogue/control area placeholder.
+4. **Автоматизации** — the automations area; scenes may live here until product requirements say otherwise.
+5. **Настройки** — app and account settings placeholder.
 
-These are discussion candidates only. Their names, count, grouping, and priority must be confirmed from product requirements before they become implementation contracts.
+Each tab owns its own native `NavigationStack`. The current screens contain only a native SwiftUI heading. There are no device controls, sample device data, or automation behaviors yet.
+
+This five-tab arrangement is a starting point for the prototype. Revisit the final information architecture after the user has reviewed the first running navigation shell. Activity/History and a standalone Scenes destination remain possible future areas, not current requirements.
 
 ## Open product and technical decisions
 
 Do not silently make these decisions:
 
-1. Which destinations belong in the primary navigation, and which are detail screens?
-2. Is the primary navigation a tab bar, another native navigation pattern, or something else?
-3. What is the backend/API contract, if any?
-4. Which device ecosystem or protocols are in scope (for example HomeKit, Matter, or a proprietary API)?
-5. Is offline operation required? What data must persist locally?
-6. What authentication and account model is required?
-7. What visual language, localization, and accessibility requirements have been agreed?
-8. What should the production app name and bundle identifier be? Current values are scaffold placeholders.
-
-Until these questions are answered, build only the agreed structural foundation and avoid embedding assumptions in models or service interfaces.
+1. What are the detailed subpages and drill-down flows inside each top-level section?
+2. Should Scenes eventually remain inside Automations or become a separate destination?
+3. Does the product need an Activity/History destination, and where should it live?
+4. What is the backend/API contract, if any?
+5. Which device ecosystem or protocols are in scope (for example HomeKit, Matter, or a proprietary API)?
+6. Is offline operation required? What data must persist locally?
+7. What authentication and account model is required?
+8. What visual language, localization, and accessibility requirements have been agreed?
+9. What should the production app name and bundle identifier be? Current values are scaffold placeholders? are answered, build only the agreed structural foundation and avoid embedding assumptions in models or service interfaces.
