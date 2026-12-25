@@ -30,12 +30,12 @@ Current source structure:
 - `Sources/Hello/App/HelloApp.swift` — `@main` app entry point.
 - `Sources/Hello/App/AppRootView.swift` — native tab navigation composition.
 - `Sources/Hello/App/Navigation/AppTab.swift` — tab identity, labels, and system symbols.
-- `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift` — feature screens; Home, Devices, and Settings remain heading-only, Rooms hosts the full-screen RealityKit example floor plan, and Automations is retained but not currently exposed.
-- `Sources/Hello/Features/Rooms/Domain/FloorPlanGeometry.swift` — pure Swift source geometry, room shapes, and doorway segmentation.
-- `Sources/Hello/Features/Rooms/Presentation/FloorPlanSceneView.swift` and `FloorPlanSceneController.swift` — SwiftUI/UIViewRepresentable bridge, iOS 17 non-AR `ARView`, touch gesture coordination, and RealityKit scene construction/rendering.
+- `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift` — feature screens; Home hosts the full-screen RealityKit example floor plan; Rooms, Devices, and Settings remain heading-only, and Automations is retained but not currently exposed.
+- `Sources/Hello/Features/Home/Domain/FloorPlanGeometry.swift` — pure Swift source geometry, room shapes, and doorway segmentation.
+- `Sources/Hello/Features/Home/Presentation/HomeFloorPlanSceneView.swift` and `HomeFloorPlanSceneController.swift` — SwiftUI/UIViewRepresentable bridge, iOS 17 non-AR `ARView`, touch gesture coordination, and RealityKit scene construction/rendering.
 - `Tests/HelloTests/FloorPlanGeometryTests.swift` — deterministic tests for the example floor-plan geometry.
 
-The Rooms feature now contains one pure-Swift geometry model, and the package has a Swift Testing target for its deterministic geometry checks. There are still no backend repositories, networking or persistence layers, or shared design-system components. The current bundle identifier `com.example.Hello` and package naming are scaffold values; do not rename them without confirming the intended production identity.
+The Home feature now contains the pure-Swift example floor-plan geometry and native RealityKit scene. The package has a Swift Testing target for deterministic geometry checks. There are still no backend repositories, networking or persistence layers, or shared design-system components. The current bundle identifier `com.example.Hello` and package naming are scaffold values; do not rename them without confirming the intended production identity.
 
 ## 3. Target source layout
 
@@ -51,15 +51,19 @@ Sources/Hello/
 │
 ├── Features/
 │   ├── Home/
+│   │   ├── Domain/
+│   │   │   └── FloorPlanGeometry.swift
 │   │   └── Presentation/
-│   │       └── HomeScreen.swift
+│   │       ├── HomeScreen.swift
+│   │       ├── HomeFloorPlanSceneView.swift
+│   │       └── HomeFloorPlanSceneController.swift
 │   ├── Rooms/
 │   │   ├── Domain/
 │   │   │   └── FloorPlanGeometry.swift
 │   │   └── Presentation/
 │   │       ├── RoomsScreen.swift
 │   │       ├── FloorPlanSceneView.swift
-│   │       └── FloorPlanSceneController.swift
+│   │       └── HomeFloorPlanSceneController.swift
 │   ├── Devices/
 │   │   └── Presentation/
 │   │       └── DevicesScreen.swift
@@ -82,7 +86,7 @@ Sources/Hello/
     └── Integrations/
 ```
 
-The feature folders shown above contain the initial screens. Four screens are connected to the primary navigation. Rooms now has a pure Swift geometry model and a native RealityKit renderer for the supplied static six-room example. Home, Devices, and Settings remain heading-only. The Automations feature and its screen remain in the source tree, but are intentionally not registered as a tab. Keep it available for future routing; do not delete the page. Do not create additional features such as Scenes or Activity until their product role is confirmed.
+The feature folders shown above contain the initial screens. Four screens are connected to the primary navigation. Home renders the supplied static six-room example with a pure Swift geometry model and a native RealityKit renderer. Rooms, Devices, and Settings remain heading-only. The Automations feature and its screen remain in the source tree, but are intentionally not registered as a tab. Keep it available for future routing; do not delete the page. Do not create additional features such as Scenes or Activity until their product role is confirmed.
 
 A feature starts simple. When it becomes non-trivial, expand that feature locally:
 
@@ -229,9 +233,9 @@ Do not invent API endpoints, device protocols, authentication, offline behavior,
 - Avoid hard-coded screen dimensions when adaptive layout can solve the problem.
 - Avoid expensive filtering/sorting/reformatting in frequently recomputed view bodies; move non-trivial work to an appropriate model/service.
 - Do not add `AnyView` or custom layout systems without a concrete reason.
-- The Rooms feature uses a narrow `UIViewRepresentable` bridge for `ARView` in `.nonAR` mode because the project targets iOS 17; keep this bridge and its UIKit gesture recognizers local to the feature. Set `automaticallyConfigureSession` to false for this virtual-only scene.
+- The Home feature uses a narrow `UIViewRepresentable` bridge for `ARView` in `.nonAR` mode because the project targets iOS 17; keep this bridge and its UIKit gesture recognizers local to the feature. Set `automaticallyConfigureSession` to false for this virtual-only scene.
 - Batch static geometry by material using `MeshDescriptor`, share unit `MeshResource` instances across repeated primitives, and reuse collision shapes. Avoid per-frame MainActor animation loops; use RealityKit's native transform animation APIs.
-- Build selected-room outline meshes once on first use and toggle cached groups rather than removing/recreating entities on every tap. In debug builds, RealityKit frame statistics can be enabled with the `-show-realitykit-stats` launch argument.
+- Build all selected-room outline meshes before enabling interaction and toggle cached groups so a room tap never triggers mesh generation. In debug builds, RealityKit frame statistics can be enabled with the `-show-realitykit-stats` launch argument.
 - Do not optimize speculatively. Measure performance problems with profiling tools before introducing complexity.
 
 ## 10. Code size, naming, and file boundaries

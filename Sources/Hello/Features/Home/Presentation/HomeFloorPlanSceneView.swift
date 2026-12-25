@@ -4,8 +4,8 @@ import SwiftUI
 import UIKit
 
 @MainActor
-struct FloorPlanSceneView: UIViewRepresentable {
-    let controller: FloorPlanSceneController
+struct HomeFloorPlanSceneView: UIViewRepresentable {
+    let controller: HomeFloorPlanSceneController
     let aspectRatio: Float
 
     func makeUIView(context: Context) -> ARView {
@@ -47,9 +47,9 @@ struct FloorPlanSceneView: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        let controller: FloorPlanSceneController
+        let controller: HomeFloorPlanSceneController
 
-        init(controller: FloorPlanSceneController) {
+        init(controller: HomeFloorPlanSceneController) {
             self.controller = controller
         }
 

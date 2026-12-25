@@ -48,7 +48,7 @@ struct FloorPlanRoom: Identifiable, Hashable, Sendable {
 /// Geometry copied from the reference SVG in the supplied HTML.
 ///
 /// It intentionally contains only the example floor plan. SVG import and editing
-/// controls are not part of this screen.
+/// controls are not part of the home scene.
 enum FloorPlanGeometry {
     static let wallHeight: Float = 1.35
     static let wallThickness: Float = 0.075

@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import RealityKit
 import UIKit
+import CoreText
 import simd
 
 private struct FloorPlanBoxMeshBuilder {
@@ -95,18 +96,21 @@ private struct FloorPlanBoxMeshBuilder {
 }
 
 @MainActor
-final class FloorPlanSceneController {
+final class HomeFloorPlanSceneController {
     private let rootEntity = Entity()
+    private let floorGroup = Entity()
     private let wallGroup = Entity()
     private let outlineGroup = Entity()
 
     private var cameraEntity: Entity?
-    private var roomEntities: [Int: ModelEntity] = [:]
-    private var roomMarkers: [Int: ModelEntity] = [:]
+    private var roomFloorHighlights: [Int: ModelEntity] = [:]
+    private var roomMarkerDiscs: [Int: ModelEntity] = [:]
     private var roomOutlineGroups: [Int: Entity] = [:]
     private var selectedRoomID: Int?
+    private var floorAnimation: AnimationPlaybackController?
     private var wallAnimation: AnimationPlaybackController?
     private var outlineAnimation: AnimationPlaybackController?
+    private var introAnimationTask: Task<Void, Never>?
     private var lastAspectRatio: Float?
 
     private var cameraAzimuth: Float = -0.12
@@ -117,80 +121,72 @@ final class FloorPlanSceneController {
     private let cameraTarget = SIMD3<Float>(0, 0.30, 0)
 
     private static let unitBoxMesh = MeshResource.generateBox(size: 1)
-    private static let unitSphereMesh = MeshResource.generateSphere(radius: 0.5)
+    private static let unitPlaneMesh = MeshResource.generatePlane(width: 1, depth: 1)
+    private static let unitDiscMesh = MeshResource.generateCylinder(height: 1, radius: 0.5)
     private static let floorHitTestShape = ShapeResource.generateBox(
-        size: SIMD3<Float>(1, 4.5, 1)
+        size: SIMD3<Float>(repeating: 1)
     )
 
-    private let inactiveRoomMaterial = FloorPlanSceneController.makeMaterial(
+    private let inactiveRoomMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.085, green: 0.12, blue: 0.112, alpha: 1),
         emission: UIColor(red: 0.02, green: 0.12, blue: 0.085, alpha: 1),
         emissionIntensity: 0.22
     )
-    private let activeRoomMaterial = FloorPlanSceneController.makeMaterial(
+    private let activeRoomMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.13, green: 0.30, blue: 0.235, alpha: 1),
         emission: UIColor(red: 0.08, green: 0.72, blue: 0.46, alpha: 1),
         emissionIntensity: 0.48
     )
-    private let wallMaterial = FloorPlanSceneController.makeMaterial(
+    private let wallMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.16, green: 0.185, blue: 0.19, alpha: 1),
         opacity: 0.96
     )
-    private let wallTopMaterial = FloorPlanSceneController.makeMaterial(
+    private let wallTopMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.29, green: 0.32, blue: 0.325, alpha: 1)
     )
-    private let cornerMaterial = FloorPlanSceneController.makeMaterial(
+    private let cornerMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.22, green: 0.245, blue: 0.25, alpha: 1)
     )
-    private let slabMaterial = FloorPlanSceneController.makeMaterial(
-        color: UIColor(red: 0.075, green: 0.085, blue: 0.09, alpha: 1)
-    )
-    private let gridMaterial = FloorPlanSceneController.makeMaterial(
+    private let gridMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.035, green: 0.09, blue: 0.072, alpha: 1),
         emission: UIColor(red: 0.025, green: 0.14, blue: 0.095, alpha: 1),
         emissionIntensity: 0.12
     )
-    private let faceGlowMaterial = FloorPlanSceneController.makeMaterial(
+    private let faceGlowMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.06, green: 0.78, blue: 0.49, alpha: 1),
         opacity: 0.17,
         emission: UIColor(red: 0.04, green: 0.92, blue: 0.58, alpha: 1),
         emissionIntensity: 1.1
     )
-    private let edgeHaloMaterial = FloorPlanSceneController.makeMaterial(
+    private let edgeHaloMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.01, green: 0.70, blue: 0.46, alpha: 1),
         opacity: 0.075,
         emission: UIColor(red: 0.01, green: 0.82, blue: 0.53, alpha: 1),
         emissionIntensity: 2.0
     )
-    private let edgeMidMaterial = FloorPlanSceneController.makeMaterial(
+    private let edgeMidMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.02, green: 0.82, blue: 0.54, alpha: 1),
         opacity: 0.24,
         emission: UIColor(red: 0.02, green: 0.9, blue: 0.61, alpha: 1),
         emissionIntensity: 2.8
     )
-    private let edgeCoreMaterial = FloorPlanSceneController.makeMaterial(
+    private let edgeCoreMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.48, green: 1, blue: 0.78, alpha: 1),
         opacity: 0.82,
         emission: UIColor(red: 0.48, green: 1, blue: 0.78, alpha: 1),
         emissionIntensity: 3.4
     )
-    private let whiteMarkerMaterial = FloorPlanSceneController.makeMaterial(
+    private let whiteMarkerMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.92, green: 1, blue: 0.97, alpha: 1),
         emission: UIColor(red: 0.82, green: 1, blue: 0.92, alpha: 1),
         emissionIntensity: 1.8
     )
-    private let markerHaloMaterial = FloorPlanSceneController.makeMaterial(
-        color: UIColor(red: 0.03, green: 0.8, blue: 0.52, alpha: 1),
-        opacity: 0.14,
-        emission: UIColor(red: 0.02, green: 0.85, blue: 0.56, alpha: 1),
-        emissionIntensity: 2.5
-    )
-    private let roomMarkerMaterial = FloorPlanSceneController.makeMaterial(
+    private let roomMarkerMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.85, green: 0.66, blue: 0.22, alpha: 1),
         emission: UIColor(red: 0.6, green: 0.35, blue: 0.04, alpha: 1),
         emissionIntensity: 0.32
     )
-    private let selectedRoomMarkerMaterial = FloorPlanSceneController.makeMaterial(
+    private let selectedRoomMarkerMaterial = HomeFloorPlanSceneController.makeMaterial(
         color: UIColor(red: 1, green: 0.82, blue: 0.35, alpha: 1),
         emission: UIColor(red: 1, green: 0.64, blue: 0.12, alpha: 1),
         emissionIntensity: 1.0
@@ -208,10 +204,14 @@ final class FloorPlanSceneController {
             buildCornerMarkers()
             buildRoomMarkers()
             buildCameraAndLighting()
+            buildAllRoomOutlines()
 
+            rootEntity.addChild(floorGroup)
             rootEntity.addChild(wallGroup)
             rootEntity.addChild(outlineGroup)
             hasInstalledScene = true
+
+            selectRoom(id: FloorPlanGeometry.defaultSelectedRoomID)
         }
 
         rootEntity.removeFromParent()
@@ -220,8 +220,7 @@ final class FloorPlanSceneController {
         arView.scene.addAnchor(anchor)
 
         if shouldBuildScene {
-            selectRoom(id: FloorPlanGeometry.defaultSelectedRoomID)
-            animateWalls()
+            animateIntro()
         }
 
         updateCamera()
@@ -289,25 +288,34 @@ final class FloorPlanSceneController {
     }
 
     func stopAnimations() {
+        introAnimationTask?.cancel()
+        introAnimationTask = nil
+
+        floorAnimation?.stop()
         wallAnimation?.stop()
         outlineAnimation?.stop()
+        floorAnimation = nil
         wallAnimation = nil
         outlineAnimation = nil
+
+        floorGroup.scale = SIMD3<Float>(repeating: 1)
         wallGroup.scale = SIMD3<Float>(repeating: 1)
         outlineGroup.scale = SIMD3<Float>(repeating: 1)
     }
 
     private func buildGround() {
-        let ground = makeBox(
-            name: "ground",
-            size: SIMD3<Float>(80, 0.08, 80),
-            position: SIMD3<Float>(0, -0.27, 0),
-            material: Self.makeMaterial(
+        let ground = ModelEntity(
+            mesh: Self.unitPlaneMesh,
+            materials: [Self.makeMaterial(
                 color: UIColor(red: 0.025, green: 0.035, blue: 0.036, alpha: 1)
-            )
+            )]
         )
-        rootEntity.addChild(ground)
+        ground.name = "ground-plane"
+        ground.position = SIMD3<Float>(0, -0.23, 0)
+        ground.scale = SIMD3<Float>(80, 1, 80)
+        floorGroup.addChild(ground)
 
+        // Keep the original 61-by-61 floor grid, but render it as one mesh.
         var gridMesh = FloorPlanBoxMeshBuilder(expectedBoxCount: 122)
         let identity = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
 
@@ -330,41 +338,54 @@ final class FloorPlanSceneController {
             gridMesh,
             name: "ground-grid",
             material: gridMaterial,
-            to: rootEntity
+            to: floorGroup
         )
-
-        let slab = makeBox(
-            name: "plan-slab",
-            size: SIMD3<Float>(
-                FloorPlanGeometry.sceneWidth + 0.16,
-                0.24,
-                FloorPlanGeometry.sceneDepth + 0.16
-            ),
-            position: SIMD3<Float>(0, -0.12, 0),
-            material: slabMaterial
-        )
-        rootEntity.addChild(slab)
     }
 
     private func buildRoomSurfaces() {
+        // All room floor tiles share one render mesh. Separate lightweight
+        // collision-only entities retain room picking without extra draw calls.
+        var floorMesh = FloorPlanBoxMeshBuilder(
+            expectedBoxCount: FloorPlanGeometry.rooms.count
+        )
+
         for room in FloorPlanGeometry.rooms {
-            let floor = makeBox(
-                name: "floor-room-\(room.id)",
+            let center = room.center
+            let identity = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
+
+            floorMesh.appendBox(
+                center: SIMD3<Float>(center.x, 0.014, center.z),
                 size: SIMD3<Float>(room.width, 0.018, room.depth),
-                position: SIMD3<Float>(room.center.x, 0.014, room.center.z),
-                material: inactiveRoomMaterial
+                rotation: identity
             )
 
-            let collision = CollisionComponent(shapes: [
-                Self.floorHitTestShape
-            ])
-            // ARView.entity(at:) uses CollisionComponent for hit testing.
-            // InputTargetComponent is not needed here and requires iOS 18.
-            floor.components.set(collision)
+            let hitTarget = Entity()
+            hitTarget.name = "floor-room-\(room.id)"
+            hitTarget.position = SIMD3<Float>(center.x, 0.018, center.z)
+            hitTarget.scale = SIMD3<Float>(room.width, 0.08, room.depth)
+            hitTarget.components.set(
+                CollisionComponent(shapes: [Self.floorHitTestShape])
+            )
+            floorGroup.addChild(hitTarget)
 
-            roomEntities[room.id] = floor
-            rootEntity.addChild(floor)
+            let highlight = ModelEntity(
+                mesh: Self.unitPlaneMesh,
+                materials: [activeRoomMaterial]
+            )
+            highlight.name = "selected-floor-room-\(room.id)"
+            highlight.position = SIMD3<Float>(center.x, 0.025, center.z)
+            highlight.scale = SIMD3<Float>(room.width, 1, room.depth)
+            highlight.isEnabled = false
+            roomFloorHighlights[room.id] = highlight
+            floorGroup.addChild(highlight)
         }
+
+        addMesh(
+            floorMesh,
+            name: "room-floors-batched",
+            material: inactiveRoomMaterial,
+            to: floorGroup
+        )
     }
 
     private func buildWalls() {
@@ -414,18 +435,12 @@ final class FloorPlanSceneController {
     }
 
     private func buildCornerMarkers() {
+        // The reference uses small white plan-view points, not green halos.
         for (index, point) in FloorPlanGeometry.outerCorners.enumerated() {
-            rootEntity.addChild(makeSphere(
-                name: "corner-halo-\(index)",
-                radius: 0.105,
-                position: SIMD3<Float>(point.x, 0.045, point.z),
-                material: markerHaloMaterial
-            ))
-
-            rootEntity.addChild(makeSphere(
-                name: "corner-marker-\(index)",
-                radius: 0.035,
-                position: SIMD3<Float>(point.x, 0.045, point.z),
+            floorGroup.addChild(makeDisc(
+                name: "corner-point-\(index)",
+                radius: 0.027,
+                position: SIMD3<Float>(point.x, 0.043, point.z),
                 material: whiteMarkerMaterial
             ))
         }
@@ -433,18 +448,32 @@ final class FloorPlanSceneController {
 
     private func buildRoomMarkers() {
         for room in FloorPlanGeometry.rooms {
-            let marker = makeSphere(
-                name: "room-marker-\(room.id)",
-                radius: 0.065,
-                position: SIMD3<Float>(
-                    room.center.x,
-                    0.065,
-                    room.center.z
-                ),
+            let center = room.center
+            let marker = makeDisc(
+                name: "room-number-marker-\(room.id + 1)",
+                radius: 0.125,
+                position: SIMD3<Float>(center.x, 0.047, center.z),
                 material: roomMarkerMaterial
             )
-            roomMarkers[room.id] = marker
-            rootEntity.addChild(marker)
+
+            let textMesh = MeshResource.generateText(
+                String(room.id + 1),
+                extrusionDepth: 0.001,
+                font: .systemFont(ofSize: 0.15, weight: .bold),
+                containerFrame: CGRect(x: -0.10, y: -0.10, width: 0.20, height: 0.20),
+                alignment: .center,
+                lineBreakMode: .byClipping
+            )
+            let label = ModelEntity(mesh: textMesh, materials: [whiteMarkerMaterial])
+            label.name = "room-number-label-\(room.id + 1)"
+            label.orientation = simd_quatf(
+                angle: -.pi / 2,
+                axis: SIMD3<Float>(1, 0, 0)
+            )
+            label.position = SIMD3<Float>(center.x, 0.054, center.z)
+            floorGroup.addChild(marker)
+            floorGroup.addChild(label)
+            roomMarkerDiscs[room.id] = marker
         }
     }
 
@@ -468,32 +497,34 @@ final class FloorPlanSceneController {
         rootEntity.addChild(light)
     }
 
+    private func buildAllRoomOutlines() {
+        for room in FloorPlanGeometry.rooms {
+            let group = buildRoomOutline(for: room)
+            group.isEnabled = room.id == FloorPlanGeometry.defaultSelectedRoomID
+        }
+    }
+
     private func selectRoom(id: Int) {
-        guard let room = FloorPlanGeometry.rooms.first(where: { $0.id == id }),
+        guard FloorPlanGeometry.rooms.contains(where: { $0.id == id }),
               selectedRoomID != id else {
             return
         }
 
         selectedRoomID = id
 
-        for (roomID, entity) in roomEntities {
-            entity.model?.materials = [
-                roomID == id ? activeRoomMaterial : inactiveRoomMaterial
-            ]
+        for (roomID, highlight) in roomFloorHighlights {
+            highlight.isEnabled = roomID == id
         }
 
-        for (roomID, marker) in roomMarkers {
+        for (roomID, marker) in roomMarkerDiscs {
             marker.model?.materials = [
                 roomID == id ? selectedRoomMarkerMaterial : roomMarkerMaterial
             ]
         }
 
-        for (roomID, group) in roomOutlineGroups {
-            group.isEnabled = roomID == id
+        for (roomID, outline) in roomOutlineGroups {
+            outline.isEnabled = roomID == id
         }
-
-        let outline = roomOutlineGroups[id] ?? buildRoomOutline(for: room)
-        outline.isEnabled = true
     }
 
     private func buildRoomOutline(for room: FloorPlanRoom) -> Entity {
@@ -635,19 +666,19 @@ final class FloorPlanSceneController {
         return entity
     }
 
-    private func makeSphere(
+    private func makeDisc(
         name: String,
         radius: Float,
         position: SIMD3<Float>,
         material: PhysicallyBasedMaterial
     ) -> ModelEntity {
         let entity = ModelEntity(
-            mesh: Self.unitSphereMesh,
+            mesh: Self.unitDiscMesh,
             materials: [material]
         )
         entity.name = name
         entity.position = position
-        entity.scale = SIMD3<Float>(repeating: radius * 2)
+        entity.scale = SIMD3<Float>(radius * 2, 0.008, radius * 2)
         return entity
     }
 
@@ -667,17 +698,43 @@ final class FloorPlanSceneController {
         )
     }
 
-    private func animateWalls() {
-        let initialScale = SIMD3<Float>(1, 0.001, 1)
-        wallGroup.scale = initialScale
-        outlineGroup.scale = initialScale
+    private func animateIntro() {
+        floorGroup.scale = SIMD3<Float>(0.001, 1, 0.001)
+        wallGroup.scale = SIMD3<Float>(1, 0.001, 1)
+        outlineGroup.scale = SIMD3<Float>(1, 0.001, 1)
 
+        var floorTarget = floorGroup.transform
+        floorTarget.scale = SIMD3<Float>(repeating: 1)
+        floorAnimation = floorGroup.move(
+            to: floorTarget,
+            relativeTo: rootEntity,
+            duration: 0.82,
+            timingFunction: .easeOut
+        )
+
+        // Let the floor reach the screen first; walls and the selected outline
+        // then rise from it. This is one scheduled phase transition, not a frame loop.
+        introAnimationTask?.cancel()
+        introAnimationTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(430))
+            } catch {
+                return
+            }
+
+            guard let self else { return }
+            self.animateWallRise()
+            self.introAnimationTask = nil
+        }
+    }
+
+    private func animateWallRise() {
         var wallTarget = wallGroup.transform
         wallTarget.scale = SIMD3<Float>(repeating: 1)
         wallAnimation = wallGroup.move(
             to: wallTarget,
             relativeTo: rootEntity,
-            duration: 1.55,
+            duration: 1.12,
             timingFunction: .easeOut
         )
 
@@ -686,7 +743,7 @@ final class FloorPlanSceneController {
         outlineAnimation = outlineGroup.move(
             to: outlineTarget,
             relativeTo: rootEntity,
-            duration: 1.55,
+            duration: 1.12,
             timingFunction: .easeOut
         )
     }
