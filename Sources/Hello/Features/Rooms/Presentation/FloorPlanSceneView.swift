@@ -12,7 +12,7 @@ struct FloorPlanSceneView: UIViewRepresentable {
         let view = ARView(
             frame: .zero,
             cameraMode: .nonAR,
-            automaticallyConfigureSession: true
+            automaticallyConfigureSession: false
         )
         view.backgroundColor = UIColor(
             red: 0.02,
@@ -20,6 +20,12 @@ struct FloorPlanSceneView: UIViewRepresentable {
             blue: 0.035,
             alpha: 1
         )
+
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-show-realitykit-stats") {
+            view.debugOptions.insert(.showStatistics)
+        }
+        #endif
 
         controller.install(in: view)
         controller.updateViewport(aspectRatio: aspectRatio)

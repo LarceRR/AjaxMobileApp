@@ -3,6 +3,85 @@ import RealityKit
 import UIKit
 import simd
 
+private struct FloorPlanBoxMeshBuilder {
+    private(set) var positions: [SIMD3<Float>] = []
+    private(set) var normals: [SIMD3<Float>] = []
+    private(set) var indices: [UInt32] = []
+
+    var isEmpty: Bool { indices.isEmpty }
+
+    mutating func appendBox(
+        center: SIMD3<Float>,
+        size: SIMD3<Float>,
+        rotation: simd_quatf
+    ) {
+        let half = size / 2
+        let faces: [(normal: SIMD3<Float>, corners: [SIMD3<Float>])] = [
+            (SIMD3<Float>(0, 0, 1), [
+                SIMD3<Float>(-half.x, -half.y, half.z),
+                SIMD3<Float>(half.x, -half.y, half.z),
+                SIMD3<Float>(half.x, half.y, half.z),
+                SIMD3<Float>(-half.x, half.y, half.z)
+            ]),
+            (SIMD3<Float>(0, 0, -1), [
+                SIMD3<Float>(half.x, -half.y, -half.z),
+                SIMD3<Float>(-half.x, -half.y, -half.z),
+                SIMD3<Float>(-half.x, half.y, -half.z),
+                SIMD3<Float>(half.x, half.y, -half.z)
+            ]),
+            (SIMD3<Float>(1, 0, 0), [
+                SIMD3<Float>(half.x, -half.y, half.z),
+                SIMD3<Float>(half.x, -half.y, -half.z),
+                SIMD3<Float>(half.x, half.y, -half.z),
+                SIMD3<Float>(half.x, half.y, half.z)
+            ]),
+            (SIMD3<Float>(-1, 0, 0), [
+                SIMD3<Float>(-half.x, -half.y, -half.z),
+                SIMD3<Float>(-half.x, -half.y, half.z),
+                SIMD3<Float>(-half.x, half.y, half.z),
+                SIMD3<Float>(-half.x, half.y, -half.z)
+            ]),
+            (SIMD3<Float>(0, 1, 0), [
+                SIMD3<Float>(-half.x, half.y, half.z),
+                SIMD3<Float>(half.x, half.y, half.z),
+                SIMD3<Float>(half.x, half.y, -half.z),
+                SIMD3<Float>(-half.x, half.y, -half.z)
+            ]),
+            (SIMD3<Float>(0, -1, 0), [
+                SIMD3<Float>(-half.x, -half.y, -half.z),
+                SIMD3<Float>(half.x, -half.y, -half.z),
+                SIMD3<Float>(half.x, -half.y, half.z),
+                SIMD3<Float>(-half.x, -half.y, half.z)
+            ])
+        ]
+
+        for face in faces {
+            let firstIndex = UInt32(positions.count)
+            let transformedNormal = rotation.act(face.normal)
+
+            for corner in face.corners {
+                positions.append(center + rotation.act(corner))
+                normals.append(transformedNormal)
+            }
+
+            indices.append(contentsOf: [
+                firstIndex, firstIndex + 1, firstIndex + 2,
+                firstIndex, firstIndex + 2, firstIndex + 3
+            ])
+        }
+    }
+
+    func makeMesh(name: String) throws -> MeshResource? {
+        guard !isEmpty else { return nil }
+
+        var descriptor = MeshDescriptor(name: name)
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.primitives = .triangles(indices)
+        return try MeshResource.generate(from: [descriptor])
+    }
+}
+
 @MainActor
 final class FloorPlanSceneController {
     private let rootEntity = Entity()
@@ -12,8 +91,11 @@ final class FloorPlanSceneController {
     private var cameraEntity: Entity?
     private var roomEntities: [Int: ModelEntity] = [:]
     private var roomMarkers: [Int: ModelEntity] = [:]
-    private var outlineEntities: [Entity] = []
-    private var wallAnimationTask: Task<Void, Never>?
+    private var roomOutlineGroups: [Int: Entity] = [:]
+    private var selectedRoomID: Int?
+    private var wallAnimation: AnimationPlaybackController?
+    private var outlineAnimation: AnimationPlaybackController?
+    private var lastAspectRatio: Float?
 
     private var cameraAzimuth: Float = -0.12
     private var cameraElevation: Float = 58 * .pi / 180
@@ -21,7 +103,12 @@ final class FloorPlanSceneController {
     private var baseCameraDistance: Float = 44
     private var zoomScale: Float = 1
     private let cameraTarget = SIMD3<Float>(0, 0.30, 0)
-    private var currentWallProgress: Float = 0
+
+    private static let unitBoxMesh = MeshResource.generateBox(size: 1)
+    private static let unitSphereMesh = MeshResource.generateSphere(radius: 0.5)
+    private static let floorHitTestShape = ShapeResource.generateBox(
+        size: SIMD3<Float>(1, 4.5, 1)
+    )
 
     private let inactiveRoomMaterial = FloorPlanSceneController.makeMaterial(
         color: UIColor(red: 0.085, green: 0.12, blue: 0.112, alpha: 1),
@@ -100,29 +187,41 @@ final class FloorPlanSceneController {
     private var hasInstalledScene = false
 
     func install(in arView: ARView) {
-        guard !hasInstalledScene else { return }
-        hasInstalledScene = true
+        let shouldBuildScene = !hasInstalledScene
 
-        buildGround()
-        buildRoomSurfaces()
-        buildWalls()
-        buildCornerMarkers()
-        buildRoomMarkers()
-        buildCameraAndLighting()
+        if shouldBuildScene {
+            buildGround()
+            buildRoomSurfaces()
+            buildWalls()
+            buildCornerMarkers()
+            buildRoomMarkers()
+            buildCameraAndLighting()
 
-        rootEntity.addChild(wallGroup)
-        rootEntity.addChild(outlineGroup)
+            rootEntity.addChild(wallGroup)
+            rootEntity.addChild(outlineGroup)
+            hasInstalledScene = true
+        }
+
+        rootEntity.removeFromParent()
         let anchor = AnchorEntity(world: .zero)
         anchor.addChild(rootEntity)
         arView.scene.addAnchor(anchor)
 
-        selectRoom(id: FloorPlanGeometry.defaultSelectedRoomID)
-        animateWalls()
+        if shouldBuildScene {
+            selectRoom(id: FloorPlanGeometry.defaultSelectedRoomID)
+            animateWalls()
+        }
+
         updateCamera()
     }
 
     func updateViewport(aspectRatio: Float) {
-        guard aspectRatio.isFinite, aspectRatio > 0 else { return }
+        guard aspectRatio.isFinite,
+              aspectRatio > 0,
+              lastAspectRatio.map({ abs($0 - aspectRatio) > 0.001 }) ?? true else {
+            return
+        }
+        lastAspectRatio = aspectRatio
 
         let tangent = tan(16 * Float.pi / 180)
         let halfWidth = (
@@ -178,11 +277,12 @@ final class FloorPlanSceneController {
     }
 
     func stopAnimations() {
-        wallAnimationTask?.cancel()
-        wallAnimationTask = nil
-        currentWallProgress = 1
-        wallGroup.scale.y = 1
-        outlineGroup.scale.y = 1
+        wallAnimation?.stop()
+        outlineAnimation?.stop()
+        wallAnimation = nil
+        outlineAnimation = nil
+        wallGroup.scale = SIMD3<Float>(repeating: 1)
+        outlineGroup.scale = SIMD3<Float>(repeating: 1)
     }
 
     private func buildGround() {
@@ -196,23 +296,30 @@ final class FloorPlanSceneController {
         )
         rootEntity.addChild(ground)
 
+        var gridMesh = FloorPlanBoxMeshBuilder()
+        let identity = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
+
         for index in -30...30 {
             let offset = Float(index) * 1.5
-            let horizontal = makeBox(
-                name: "grid-horizontal-\(index)",
+
+            gridMesh.appendBox(
+                center: SIMD3<Float>(0, -0.225, offset),
                 size: SIMD3<Float>(80, 0.004, 0.008),
-                position: SIMD3<Float>(0, -0.225, offset),
-                material: gridMaterial
+                rotation: identity
             )
-            let vertical = makeBox(
-                name: "grid-vertical-\(index)",
+            gridMesh.appendBox(
+                center: SIMD3<Float>(offset, -0.225, 0),
                 size: SIMD3<Float>(0.008, 0.004, 80),
-                position: SIMD3<Float>(offset, -0.225, 0),
-                material: gridMaterial
+                rotation: identity
             )
-            rootEntity.addChild(horizontal)
-            rootEntity.addChild(vertical)
         }
+
+        addMesh(
+            gridMesh,
+            name: "ground-grid",
+            material: gridMaterial,
+            to: rootEntity
+        )
 
         let slab = makeBox(
             name: "plan-slab",
@@ -237,7 +344,7 @@ final class FloorPlanSceneController {
             )
 
             let collision = CollisionComponent(shapes: [
-                .generateBox(size: SIMD3<Float>(room.width, 0.08, room.depth))
+                Self.floorHitTestShape
             ])
             // ARView.entity(at:) uses CollisionComponent for hit testing.
             // InputTargetComponent is not needed here and requires iOS 18.
@@ -252,77 +359,73 @@ final class FloorPlanSceneController {
         let height = FloorPlanGeometry.wallHeight
         let thickness = FloorPlanGeometry.wallThickness
 
-        for (index, segment) in FloorPlanGeometry.wallSegments.enumerated() {
-            let length = segment.length
-            guard length > 0.001 else { continue }
+        var wallMesh = FloorPlanBoxMeshBuilder()
+        var topMesh = FloorPlanBoxMeshBuilder()
+        var jointMesh = FloorPlanBoxMeshBuilder()
 
-            let wall = makeBar(
-                name: "wall-\(index)",
+        for segment in FloorPlanGeometry.wallSegments where segment.length > 0.001 {
+            appendBar(
+                to: &wallMesh,
                 segment: segment,
                 height: height,
                 thickness: thickness,
-                centerY: height / 2,
-                material: wallMaterial
+                centerY: height / 2
             )
-            wallGroup.addChild(wall)
-
-            let top = makeBar(
-                name: "wall-top-\(index)",
+            appendBar(
+                to: &topMesh,
                 segment: segment,
                 height: 0.022,
                 thickness: thickness + 0.008,
-                centerY: height + 0.011,
-                material: wallTopMaterial
+                centerY: height + 0.011
             )
-            wallGroup.addChild(top)
         }
 
         let endpoints = Set(FloorPlanGeometry.wallSegments.flatMap {
             [$0.start, $0.end]
         })
 
-        for (index, point) in endpoints.enumerated() {
-            let post = makeBox(
-                name: "wall-joint-\(index)",
+        for point in endpoints {
+            jointMesh.appendBox(
+                center: SIMD3<Float>(point.x, height / 2, point.z),
                 size: SIMD3<Float>(0.045, height, 0.045),
-                position: SIMD3<Float>(point.x, height / 2, point.z),
-                material: cornerMaterial
+                rotation: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
             )
-            wallGroup.addChild(post)
         }
+
+        addMesh(wallMesh, name: "walls-batched", material: wallMaterial, to: wallGroup)
+        addMesh(topMesh, name: "wall-tops-batched", material: wallTopMaterial, to: wallGroup)
+        addMesh(jointMesh, name: "wall-joints-batched", material: cornerMaterial, to: wallGroup)
     }
 
     private func buildCornerMarkers() {
         for (index, point) in FloorPlanGeometry.outerCorners.enumerated() {
-            let halo = ModelEntity(
-                mesh: .generateSphere(radius: 0.105),
-                materials: [markerHaloMaterial]
-            )
-            halo.name = "corner-halo-\(index)"
-            halo.position = SIMD3<Float>(point.x, 0.045, point.z)
-            rootEntity.addChild(halo)
+            rootEntity.addChild(makeSphere(
+                name: "corner-halo-\(index)",
+                radius: 0.105,
+                position: SIMD3<Float>(point.x, 0.045, point.z),
+                material: markerHaloMaterial
+            ))
 
-            let core = ModelEntity(
-                mesh: .generateSphere(radius: 0.035),
-                materials: [whiteMarkerMaterial]
-            )
-            core.name = "corner-marker-\(index)"
-            core.position = SIMD3<Float>(point.x, 0.045, point.z)
-            rootEntity.addChild(core)
+            rootEntity.addChild(makeSphere(
+                name: "corner-marker-\(index)",
+                radius: 0.035,
+                position: SIMD3<Float>(point.x, 0.045, point.z),
+                material: whiteMarkerMaterial
+            ))
         }
     }
 
     private func buildRoomMarkers() {
         for room in FloorPlanGeometry.rooms {
-            let marker = ModelEntity(
-                mesh: .generateSphere(radius: 0.065),
-                materials: [roomMarkerMaterial]
-            )
-            marker.name = "room-marker-\(room.id)"
-            marker.position = SIMD3<Float>(
-                room.center.x,
-                0.065,
-                room.center.z
+            let marker = makeSphere(
+                name: "room-marker-\(room.id)",
+                radius: 0.065,
+                position: SIMD3<Float>(
+                    room.center.x,
+                    0.065,
+                    room.center.z
+                ),
+                material: roomMarkerMaterial
             )
             roomMarkers[room.id] = marker
             rootEntity.addChild(marker)
@@ -350,9 +453,12 @@ final class FloorPlanSceneController {
     }
 
     private func selectRoom(id: Int) {
-        guard let room = FloorPlanGeometry.rooms.first(where: { $0.id == id }) else {
+        guard let room = FloorPlanGeometry.rooms.first(where: { $0.id == id }),
+              selectedRoomID != id else {
             return
         }
+
+        selectedRoomID = id
 
         for (roomID, entity) in roomEntities {
             entity.model?.materials = [
@@ -366,113 +472,126 @@ final class FloorPlanSceneController {
             ]
         }
 
-        clearOutline()
+        for (roomID, group) in roomOutlineGroups {
+            group.isEnabled = roomID == id
+        }
+
+        let outline = roomOutlineGroups[id] ?? buildRoomOutline(for: room)
+        outline.isEnabled = true
+    }
+
+    private func buildRoomOutline(for room: FloorPlanRoom) -> Entity {
+        var faceMesh = FloorPlanBoxMeshBuilder()
+        var haloMesh = FloorPlanBoxMeshBuilder()
+        var midMesh = FloorPlanBoxMeshBuilder()
+        var coreMesh = FloorPlanBoxMeshBuilder()
+
         let thickness = FloorPlanGeometry.wallThickness
+        let upperGlowY = FloorPlanGeometry.wallHeight + 0.01
+        let lowerGlowY: Float = 0.03
 
         for segment in FloorPlanGeometry.boundarySegments(for: room) {
-            let face = makeBar(
-                name: "selected-wall-face",
+            appendBar(
+                to: &faceMesh,
                 segment: segment,
                 height: FloorPlanGeometry.wallHeight,
                 thickness: thickness + 0.012,
-                centerY: FloorPlanGeometry.wallHeight / 2,
-                material: faceGlowMaterial
+                centerY: FloorPlanGeometry.wallHeight / 2
             )
-            addOutline(face)
 
-            for (height, centerY) in [
-                (0.09 as Float, FloorPlanGeometry.wallHeight + 0.01),
-                (0.09 as Float, 0.03)
-            ] {
-                addOutline(makeBar(
-                    name: "selected-wall-halo",
+            for centerY in [upperGlowY, lowerGlowY] {
+                appendBar(
+                    to: &haloMesh,
                     segment: segment,
-                    height: height,
+                    height: 0.09,
                     thickness: thickness + 0.13,
-                    centerY: centerY,
-                    material: edgeHaloMaterial
-                ))
-                addOutline(makeBar(
-                    name: "selected-wall-mid",
+                    centerY: centerY
+                )
+                appendBar(
+                    to: &midMesh,
                     segment: segment,
                     height: 0.04,
                     thickness: thickness + 0.04,
-                    centerY: centerY,
-                    material: edgeMidMaterial
-                ))
-                addOutline(makeBar(
-                    name: "selected-wall-core",
+                    centerY: centerY
+                )
+                appendBar(
+                    to: &coreMesh,
                     segment: segment,
                     height: 0.018,
                     thickness: 0.024,
-                    centerY: centerY,
-                    material: edgeCoreMaterial
-                ))
+                    centerY: centerY
+                )
             }
         }
 
+        let identity = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
         for point in room.points {
-            let halo = makeBox(
-                name: "selected-corner-halo",
-                size: SIMD3<Float>(
-                    thickness + 0.08,
-                    0.022,
-                    thickness + 0.08
-                ),
-                position: SIMD3<Float>(point.x, 0.022, point.z),
-                material: edgeHaloMaterial
+            haloMesh.appendBox(
+                center: SIMD3<Float>(point.x, 0.022, point.z),
+                size: SIMD3<Float>(thickness + 0.08, 0.022, thickness + 0.08),
+                rotation: identity
             )
-            addOutline(halo)
-
-            let core = makeBox(
-                name: "selected-corner-core",
+            coreMesh.appendBox(
+                center: SIMD3<Float>(point.x, 0.022, point.z),
                 size: SIMD3<Float>(0.024, 0.022, 0.024),
-                position: SIMD3<Float>(point.x, 0.022, point.z),
-                material: edgeCoreMaterial
+                rotation: identity
             )
-            addOutline(core)
         }
 
-        outlineGroup.scale.y = currentWallProgress
+        let group = Entity()
+        group.name = "room-outline-\(room.id)"
+        addMesh(faceMesh, name: "room-face-glow-\(room.id)", material: faceGlowMaterial, to: group)
+        addMesh(haloMesh, name: "room-edge-halo-\(room.id)", material: edgeHaloMaterial, to: group)
+        addMesh(midMesh, name: "room-edge-mid-\(room.id)", material: edgeMidMaterial, to: group)
+        addMesh(coreMesh, name: "room-edge-core-\(room.id)", material: edgeCoreMaterial, to: group)
+
+        outlineGroup.addChild(group)
+        roomOutlineGroups[room.id] = group
+        return group
     }
 
-    private func addOutline(_ entity: Entity) {
-        outlineEntities.append(entity)
-        outlineGroup.addChild(entity)
-    }
-
-    private func clearOutline() {
-        outlineEntities.forEach { $0.removeFromParent() }
-        outlineEntities.removeAll(keepingCapacity: true)
-    }
-
-    private func makeBar(
-        name: String,
+    private func appendBar(
+        to builder: inout FloorPlanBoxMeshBuilder,
         segment: FloorPlanSegment,
         height: Float,
         thickness: Float,
-        centerY: Float,
-        material: PhysicallyBasedMaterial
-    ) -> ModelEntity {
+        centerY: Float
+    ) {
         let angle = -atan2(
             segment.end.z - segment.start.z,
             segment.end.x - segment.start.x
         )
-        let bar = makeBox(
-            name: name,
-            size: SIMD3<Float>(segment.length, height, thickness),
-            position: SIMD3<Float>(
-                (segment.start.x + segment.end.x) / 2,
-                centerY,
-                (segment.start.z + segment.end.z) / 2
-            ),
-            material: material
-        )
-        bar.orientation = simd_quatf(
+        let rotation = simd_quatf(
             angle: angle,
             axis: SIMD3<Float>(0, 1, 0)
         )
-        return bar
+        let center = SIMD3<Float>(
+            (segment.start.x + segment.end.x) / 2,
+            centerY,
+            (segment.start.z + segment.end.z) / 2
+        )
+
+        builder.appendBox(
+            center: center,
+            size: SIMD3<Float>(segment.length, height, thickness),
+            rotation: rotation
+        )
+    }
+
+    private func addMesh(
+        _ builder: FloorPlanBoxMeshBuilder,
+        name: String,
+        material: PhysicallyBasedMaterial,
+        to parent: Entity
+    ) {
+        do {
+            guard let mesh = try builder.makeMesh(name: name) else { return }
+            let entity = ModelEntity(mesh: mesh, materials: [material])
+            entity.name = name
+            parent.addChild(entity)
+        } catch {
+            assertionFailure("Failed to generate RealityKit mesh \(name): \(error)")
+        }
     }
 
     private func makeBox(
@@ -482,11 +601,28 @@ final class FloorPlanSceneController {
         material: PhysicallyBasedMaterial
     ) -> ModelEntity {
         let entity = ModelEntity(
-            mesh: .generateBox(size: size),
+            mesh: Self.unitBoxMesh,
             materials: [material]
         )
         entity.name = name
         entity.position = position
+        entity.scale = size
+        return entity
+    }
+
+    private func makeSphere(
+        name: String,
+        radius: Float,
+        position: SIMD3<Float>,
+        material: PhysicallyBasedMaterial
+    ) -> ModelEntity {
+        let entity = ModelEntity(
+            mesh: Self.unitSphereMesh,
+            materials: [material]
+        )
+        entity.name = name
+        entity.position = position
+        entity.scale = SIMD3<Float>(repeating: radius * 2)
         return entity
     }
 
@@ -507,40 +643,27 @@ final class FloorPlanSceneController {
     }
 
     private func animateWalls() {
-        wallAnimationTask?.cancel()
-        currentWallProgress = 0
-        wallGroup.scale.y = 0
-        outlineGroup.scale.y = 0
+        let initialScale = SIMD3<Float>(1, 0.001, 1)
+        wallGroup.scale = initialScale
+        outlineGroup.scale = initialScale
 
-        wallAnimationTask = Task { @MainActor [weak self] in
-            let startedAt = ProcessInfo.processInfo.systemUptime
-            let duration: TimeInterval = 1.55
+        var wallTarget = wallGroup.transform
+        wallTarget.scale = SIMD3<Float>(repeating: 1)
+        wallAnimation = wallGroup.move(
+            to: wallTarget,
+            relativeTo: rootEntity,
+            duration: 1.55,
+            timingFunction: .easeOut
+        )
 
-            while !Task.isCancelled {
-                guard let self else { return }
-                let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
-                let progress = min(Float(elapsed / duration), 1)
-                let eased = 1 - pow(1 - progress, 3)
-
-                self.currentWallProgress = eased
-                self.wallGroup.scale.y = eased
-                self.outlineGroup.scale.y = eased
-
-                if progress >= 1 { break }
-
-                do {
-                    try await Task.sleep(for: .milliseconds(16))
-                } catch {
-                    return
-                }
-            }
-
-            guard let self else { return }
-            self.currentWallProgress = 1
-            self.wallGroup.scale.y = 1
-            self.outlineGroup.scale.y = 1
-            self.wallAnimationTask = nil
-        }
+        var outlineTarget = outlineGroup.transform
+        outlineTarget.scale = SIMD3<Float>(repeating: 1)
+        outlineAnimation = outlineGroup.move(
+            to: outlineTarget,
+            relativeTo: rootEntity,
+            duration: 1.55,
+            timingFunction: .easeOut
+        )
     }
 
     private static func makeMaterial(

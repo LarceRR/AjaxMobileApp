@@ -229,7 +229,9 @@ Do not invent API endpoints, device protocols, authentication, offline behavior,
 - Avoid hard-coded screen dimensions when adaptive layout can solve the problem.
 - Avoid expensive filtering/sorting/reformatting in frequently recomputed view bodies; move non-trivial work to an appropriate model/service.
 - Do not add `AnyView` or custom layout systems without a concrete reason.
-- The Rooms feature uses a narrow `UIViewRepresentable` bridge for `ARView` in `.nonAR` mode because the project targets iOS 17; keep this bridge and its UIKit gesture recognizers local to the feature.
+- The Rooms feature uses a narrow `UIViewRepresentable` bridge for `ARView` in `.nonAR` mode because the project targets iOS 17; keep this bridge and its UIKit gesture recognizers local to the feature. Set `automaticallyConfigureSession` to false for this virtual-only scene.
+- Batch static geometry by material using `MeshDescriptor`, share unit `MeshResource` instances across repeated primitives, and reuse collision shapes. Avoid per-frame MainActor animation loops; use RealityKit's native transform animation APIs.
+- Build selected-room outline meshes once on first use and toggle cached groups rather than removing/recreating entities on every tap. In debug builds, RealityKit frame statistics can be enabled with the `-show-realitykit-stats` launch argument.
 - Do not optimize speculatively. Measure performance problems with profiling tools before introducing complexity.
 
 ## 10. Code size, naming, and file boundaries

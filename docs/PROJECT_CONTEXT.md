@@ -43,6 +43,8 @@ The source tree contains the native navigation shell and feature screens. Four s
 - Keep the 3D floor-plan rendering native: RealityKit owns scene entities, materials, and camera. On the iOS 17 baseline, the presentation embeds an `ARView` in `.nonAR` mode through a narrow `UIViewRepresentable` bridge. SwiftUI owns screen composition and lifecycle; the source geometry remains separate from rendering code.
 - The current Rooms model represents the example SVG supplied with the 3D reference. It is not an SVG importer or a connection to real room/device data.
 - Use layered emissive materials for the selected-room glow. This is a native glow approximation, not a pixel-identical replacement for the reference's post-processing bloom.
+- Keep static RealityKit geometry batched by material. Reuse shared primitive MeshResource and ShapeResource instances, cache room-outline meshes after first use, and use RealityKit transform animations instead of frame-timed main-thread tasks.
+- The 3D sample ARView is virtual-only; set automaticallyConfigureSession to false so it does not start and manage an AR session.
 - Keep the architecture proportionate to the current stage. Static heading-only screens do not need repositories, use cases, persistence, or a ViewModel merely for appearance.
 
 ## Current navigation scaffold
