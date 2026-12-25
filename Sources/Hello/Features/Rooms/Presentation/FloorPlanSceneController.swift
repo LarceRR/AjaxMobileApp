@@ -15,7 +15,7 @@ final class FloorPlanSceneController {
     private var outlineEntities: [Entity] = []
     private var wallAnimationTask: Task<Void, Never>?
 
-    private var cameraAzimuth: Float = -.12
+    private var cameraAzimuth: Float = -0.12
     private var cameraElevation: Float = 58 * .pi / 180
     private var cameraDistance: Float = 44
     private var baseCameraDistance: Float = 44
@@ -161,7 +161,7 @@ final class FloorPlanSceneController {
     }
 
     func resetCamera() {
-        cameraAzimuth = -.12
+        cameraAzimuth = -0.12
         cameraElevation = 58 * .pi / 180
         zoomScale = 1
         cameraDistance = baseCameraDistance
@@ -190,7 +190,7 @@ final class FloorPlanSceneController {
             name: "ground",
             size: SIMD3<Float>(80, 0.08, 80),
             position: SIMD3<Float>(0, -0.27, 0),
-            material: makeMaterial(
+            material: Self.makeMaterial(
                 color: UIColor(red: 0.025, green: 0.035, blue: 0.036, alpha: 1)
             )
         )
@@ -239,8 +239,9 @@ final class FloorPlanSceneController {
             let collision = CollisionComponent(shapes: [
                 .generateBox(size: SIMD3<Float>(room.width, 0.08, room.depth))
             ])
+            // ARView.entity(at:) uses CollisionComponent for hit testing.
+            // InputTargetComponent is not needed here and requires iOS 18.
             floor.components.set(collision)
-            floor.components.set(InputTargetComponent())
 
             roomEntities[room.id] = floor
             rootEntity.addChild(floor)
@@ -534,6 +535,7 @@ final class FloorPlanSceneController {
                 }
             }
 
+            guard let self else { return }
             self.currentWallProgress = 1
             self.wallGroup.scale.y = 1
             self.outlineGroup.scale.y = 1
