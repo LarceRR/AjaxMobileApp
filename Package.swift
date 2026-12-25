@@ -20,5 +20,9 @@ let package = Package(
         .target(
             name: "Hello"
         ),
+        .testTarget(
+            name: "HelloTests",
+            dependencies: ["Hello"]
+        ),
     ]
 )

@@ -9,9 +9,9 @@ The current product brief is intentionally small:
 - Build a native iOS smart-home application with SwiftUI.
 - Establish a maintainable feature-oriented source structure.
 - Provide a native bottom tab bar with separate destination screens.
-- Keep the initial destinations as heading-only placeholders while the product experience is being designed.
+- Provide a full-screen interactive 3D sample floor plan in the Rooms destination using native RealityKit.
 
-The current navigation contains four top-level heading-only destinations. The Automations screen remains in the feature source tree but is intentionally not exposed as a tab. This does not finalize the long-term product information architecture.
+The current navigation contains four top-level destinations. Rooms renders the static six-room 3D sample; Home, Devices, and Settings remain heading-only placeholders. The Automations screen remains in the feature source tree but is intentionally not exposed as a tab. This does not finalize the long-term product information architecture.
 
 This repository is still an early scaffold, not a finished smart-home product. Do not invent device behavior, backend contracts, integrations, or screens.
 
@@ -32,7 +32,7 @@ Snapshot of the repository on 2026-12-26:
 - xtool configuration: `xtool.yml`.
 - Current bundle identifier in `xtool.yml`: `com.example.Hello`.
 
-The source tree contains the native navigation shell and five heading-only feature screens. Four screens are connected to the tab bar; the Automations screen is retained but currently hidden from primary navigation. Domain models, networking, persistence, design-system components, and test targets have not yet been introduced.
+The source tree contains the native navigation shell and feature screens. Four screens are connected to the tab bar; the Automations screen is retained but currently hidden from primary navigation. The Rooms feature contains a pure-Swift floor-plan geometry model and a RealityKit presentation layer for the supplied static example plan. The package includes a Swift Testing target for deterministic geometry checks. No networking, persistence, or external 3D dependency has been introduced.
 
 ## Explicit constraints
 
@@ -40,6 +40,9 @@ The source tree contains the native navigation shell and five heading-only featu
 - Keep the existing iOS 17 deployment baseline unless a deliberate platform decision changes it.
 - Keep the app buildable through the existing SwiftPM/xtool workflow.
 - Prefer Apple's built-in frameworks before adding third-party dependencies.
+- Keep the 3D floor-plan rendering native: RealityKit owns scene entities, materials, and camera. On the iOS 17 baseline, the presentation embeds an `ARView` in `.nonAR` mode through a narrow `UIViewRepresentable` bridge. SwiftUI owns screen composition and lifecycle; the source geometry remains separate from rendering code.
+- The current Rooms model represents the example SVG supplied with the 3D reference. It is not an SVG importer or a connection to real room/device data.
+- Use layered emissive materials for the selected-room glow. This is a native glow approximation, not a pixel-identical replacement for the reference's post-processing bloom.
 - Keep the architecture proportionate to the current stage. Static heading-only screens do not need repositories, use cases, persistence, or a ViewModel merely for appearance.
 
 ## Current navigation scaffold
@@ -47,11 +50,11 @@ The source tree contains the native navigation shell and five heading-only featu
 The initial top-level destinations are:
 
 1. **Дом** — the primary home overview placeholder.
-2. **Комнаты** — the rooms area placeholder.
+2. **Комнаты** — a full-screen interactive 3D rendering of the supplied six-room example plan.
 3. **Устройства** — the device catalogue/control area placeholder.
 4. **Настройки** — app and account settings placeholder.
 
-Each visible tab owns its own native `NavigationStack`. The current screens contain only a native SwiftUI heading. There are no device controls or sample device data yet.
+Each visible tab owns its own native `NavigationStack`. The Rooms screen uses RealityKit to render the sample plan, with one-finger orbit, pinch zoom, tap-to-select rooms, emissive outlines, and a wall-rise animation. Home, Devices, and Settings still contain native SwiftUI headings. There are no device controls or live device data yet.
 
 The **Automations** feature screen remains at `Features/Automations/Presentation/AutomationsScreen.swift`, but it is not registered in the tab bar. Keep the screen file; removing it from primary navigation does not mean deleting the feature. Activity/History and a standalone Scenes destination remain possible future areas, not current requirements.
 

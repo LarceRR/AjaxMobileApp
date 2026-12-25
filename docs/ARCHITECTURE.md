@@ -30,9 +30,12 @@ Current source structure:
 - `Sources/Hello/App/HelloApp.swift` — `@main` app entry point.
 - `Sources/Hello/App/AppRootView.swift` — native tab navigation composition.
 - `Sources/Hello/App/Navigation/AppTab.swift` — tab identity, labels, and system symbols.
-- `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift` — five heading-only feature screens; four are connected to the tab bar, while Automations is retained but not currently exposed.
+- `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift` — feature screens; Home, Devices, and Settings remain heading-only, Rooms hosts the full-screen RealityKit example floor plan, and Automations is retained but not currently exposed.
+- `Sources/Hello/Features/Rooms/Domain/FloorPlanGeometry.swift` — pure Swift source geometry, room shapes, and doorway segmentation.
+- `Sources/Hello/Features/Rooms/Presentation/FloorPlanSceneView.swift` and `FloorPlanSceneController.swift` — SwiftUI/UIViewRepresentable bridge, iOS 17 non-AR `ARView`, touch gesture coordination, and RealityKit scene construction/rendering.
+- `Tests/HelloTests/FloorPlanGeometryTests.swift` — deterministic tests for the example floor-plan geometry.
 
-There are no domain models, repositories, networking or persistence layers, shared components, or test targets yet. The current bundle identifier `com.example.Hello` and package naming are scaffold values; do not rename them without confirming the intended production identity.
+The Rooms feature now contains one pure-Swift geometry model, and the package has a Swift Testing target for its deterministic geometry checks. There are still no backend repositories, networking or persistence layers, or shared design-system components. The current bundle identifier `com.example.Hello` and package naming are scaffold values; do not rename them without confirming the intended production identity.
 
 ## 3. Target source layout
 
@@ -51,8 +54,12 @@ Sources/Hello/
 │   │   └── Presentation/
 │   │       └── HomeScreen.swift
 │   ├── Rooms/
+│   │   ├── Domain/
+│   │   │   └── FloorPlanGeometry.swift
 │   │   └── Presentation/
-│   │       └── RoomsScreen.swift
+│   │       ├── RoomsScreen.swift
+│   │       ├── FloorPlanSceneView.swift
+│   │       └── FloorPlanSceneController.swift
 │   ├── Devices/
 │   │   └── Presentation/
 │   │       └── DevicesScreen.swift
@@ -75,7 +82,7 @@ Sources/Hello/
     └── Integrations/
 ```
 
-The five feature folders shown above contain heading-only screens. Four screens are connected to the primary navigation. The Automations feature and its screen remain in the source tree, but are intentionally not registered as a tab. Keep it available for future routing; do not delete the page. Do not create additional features such as Scenes or Activity until their product role is confirmed.
+The feature folders shown above contain the initial screens. Four screens are connected to the primary navigation. Rooms now has a pure Swift geometry model and a native RealityKit renderer for the supplied static six-room example. Home, Devices, and Settings remain heading-only. The Automations feature and its screen remain in the source tree, but are intentionally not registered as a tab. Keep it available for future routing; do not delete the page. Do not create additional features such as Scenes or Activity until their product role is confirmed.
 
 A feature starts simple. When it becomes non-trivial, expand that feature locally:
 
@@ -221,7 +228,8 @@ Do not invent API endpoints, device protocols, authentication, offline behavior,
 - Use stable identifiers in dynamic collections.
 - Avoid hard-coded screen dimensions when adaptive layout can solve the problem.
 - Avoid expensive filtering/sorting/reformatting in frequently recomputed view bodies; move non-trivial work to an appropriate model/service.
-- Do not add `AnyView`, custom layout systems, or UIKit/AppKit bridges without a concrete reason.
+- Do not add `AnyView` or custom layout systems without a concrete reason.
+- The Rooms feature uses a narrow `UIViewRepresentable` bridge for `ARView` in `.nonAR` mode because the project targets iOS 17; keep this bridge and its UIKit gesture recognizers local to the feature.
 - Do not optimize speculatively. Measure performance problems with profiling tools before introducing complexity.
 
 ## 10. Code size, naming, and file boundaries
