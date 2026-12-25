@@ -11,7 +11,7 @@ The current product brief is intentionally small:
 - Provide a native bottom tab bar with separate destination screens.
 - Keep the initial destinations as heading-only placeholders while the product experience is being designed.
 
-The first navigation scaffold contains five top-level tabs: **Дом**, **Комнаты**, **Устройства**, **Автоматизации**, and **Настройки**. This is the agreed implementation scope for the initial shell, not a claim that the final product information architecture is complete. Scenes are grouped under Automations for now; Activity/History is not part of this first navigation pass.
+The agreed first implementation is limited to five top-level heading-only destinations. Their names and current grouping are documented below; this does not finalize the long-term product information architecture.
 
 This repository is still an early scaffold, not a finished smart-home product. Do not invent device behavior, backend contracts, integrations, or screens.
 
@@ -68,4 +68,6 @@ Do not silently make these decisions:
 6. Is offline operation required? What data must persist locally?
 7. What authentication and account model is required?
 8. What visual language, localization, and accessibility requirements have been agreed?
-9. What should the production app name and bundle identifier be? Current values are scaffold placeholders? are answered, build only the agreed structural foundation and avoid embedding assumptions in models or service interfaces.
+9. What should the production app name and bundle identifier be? Current values are scaffold placeholders.
+
+Until these questions are answered, build only the agreed structural foundation and avoid embedding assumptions in models or service interfaces.
