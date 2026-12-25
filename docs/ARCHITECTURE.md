@@ -30,7 +30,7 @@ Current source structure:
 - `Sources/Hello/App/HelloApp.swift` — `@main` app entry point.
 - `Sources/Hello/App/AppRootView.swift` — native tab navigation composition.
 - `Sources/Hello/App/Navigation/AppTab.swift` — tab identity, labels, and system symbols.
-- `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift` — the five heading-only destinations.
+- `Sources/Hello/Features/<Feature>/Presentation/<Feature>Screen.swift` — five heading-only feature screens; four are connected to the tab bar, while Automations is retained but not currently exposed.
 
 There are no domain models, repositories, networking or persistence layers, shared components, or test targets yet. The current bundle identifier `com.example.Hello` and package naming are scaffold values; do not rename them without confirming the intended production identity.
 
@@ -75,7 +75,7 @@ Sources/Hello/
     └── Integrations/
 ```
 
-The five features shown above are the current navigation scaffold. They are intentionally thin and contain only heading screens. Do not create additional features such as Scenes or Activity until their product role is confirmed.
+The five feature folders shown above contain heading-only screens. Four screens are connected to the primary navigation. The Automations feature and its screen remain in the source tree, but are intentionally not registered as a tab. Keep it available for future routing; do not delete the page. Do not create additional features such as Scenes or Activity until their product role is confirmed.
 
 A feature starts simple. When it becomes non-trivial, expand that feature locally:
 
@@ -177,7 +177,7 @@ Keep one source of truth. Derive values when they can be computed instead of sto
 
 Prefer native SwiftUI navigation:
 
-- The initial iPhone shell uses five native `TabView` destinations: Дом, Комнаты, Устройства, Автоматизации, and Настройки.
+- The initial iPhone shell uses four native `TabView` destinations: Дом, Комнаты, Устройства, and Настройки.
 - Each top-level tab is wrapped in its own `NavigationStack`, so future drill-down flows can remain independent when users switch tabs.
 - Tab identity, labels, and SF Symbols are defined in `App/Navigation/AppTab.swift`; the root composition lives in `App/AppRootView.swift`.
 - Keep feature screens inside their feature folders. Do not put feature page implementations into the app root.
@@ -187,7 +187,7 @@ Prefer native SwiftUI navigation:
 - Pass stable identifiers or route values, not large mutable domain objects, through navigation state.
 - Do not build a custom hamburger/sidebar menu merely because a web app might use one; use native platform navigation unless product requirements justify another pattern.
 
-The five tabs are the initial prototype information architecture, not an irrevocable final taxonomy. Scenes currently sit conceptually within Automations; Activity/History is not in this first shell. Revisit those choices after reviewing the prototype.
+The four tabs are the initial prototype information architecture, not an irrevocable final taxonomy. The Automations screen remains implemented but is not exposed in the tab bar. Scenes may later be grouped under Automations; Activity/History is not in this first shell. Revisit those choices after reviewing the prototype.
 
 ## 7. Data and domain
 

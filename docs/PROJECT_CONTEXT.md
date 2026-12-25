@@ -11,7 +11,7 @@ The current product brief is intentionally small:
 - Provide a native bottom tab bar with separate destination screens.
 - Keep the initial destinations as heading-only placeholders while the product experience is being designed.
 
-The agreed first implementation is limited to five top-level heading-only destinations. Their names and current grouping are documented below; this does not finalize the long-term product information architecture.
+The current navigation contains four top-level heading-only destinations. The Automations screen remains in the feature source tree but is intentionally not exposed as a tab. This does not finalize the long-term product information architecture.
 
 This repository is still an early scaffold, not a finished smart-home product. Do not invent device behavior, backend contracts, integrations, or screens.
 
@@ -32,7 +32,7 @@ Snapshot of the repository on 2026-12-26:
 - xtool configuration: `xtool.yml`.
 - Current bundle identifier in `xtool.yml`: `com.example.Hello`.
 
-The source tree now contains the native navigation shell and five heading-only feature screens. Domain models, networking, persistence, design-system components, and test targets have not yet been introduced.
+The source tree contains the native navigation shell and five heading-only feature screens. Four screens are connected to the tab bar; the Automations screen is retained but currently hidden from primary navigation. Domain models, networking, persistence, design-system components, and test targets have not yet been introduced.
 
 ## Explicit constraints
 
@@ -49,12 +49,13 @@ The initial top-level destinations are:
 1. **Дом** — the primary home overview placeholder.
 2. **Комнаты** — the rooms area placeholder.
 3. **Устройства** — the device catalogue/control area placeholder.
-4. **Автоматизации** — the automations area; scenes may live here until product requirements say otherwise.
-5. **Настройки** — app and account settings placeholder.
+4. **Настройки** — app and account settings placeholder.
 
-Each tab owns its own native `NavigationStack`. The current screens contain only a native SwiftUI heading. There are no device controls, sample device data, or automation behaviors yet.
+Each visible tab owns its own native `NavigationStack`. The current screens contain only a native SwiftUI heading. There are no device controls or sample device data yet.
 
-This five-tab arrangement is a starting point for the prototype. Revisit the final information architecture after the user has reviewed the first running navigation shell. Activity/History and a standalone Scenes destination remain possible future areas, not current requirements.
+The **Automations** feature screen remains at `Features/Automations/Presentation/AutomationsScreen.swift`, but it is not registered in the tab bar. Keep the screen file; removing it from primary navigation does not mean deleting the feature. Activity/History and a standalone Scenes destination remain possible future areas, not current requirements.
+
+This four-tab arrangement is a starting point for the prototype. Revisit the final information architecture after the user has reviewed the running navigation shell.
 
 ## Open product and technical decisions
 

@@ -17,10 +17,6 @@ struct AppRootView: View {
                 DevicesScreen()
             }
 
-            tab(.automations) {
-                AutomationsScreen()
-            }
-
             tab(.settings) {
                 SettingsScreen()
             }
@@ -36,7 +32,12 @@ struct AppRootView: View {
             content()
         }
         .tabItem {
-            Label(tab.title, systemImage: tab.systemImage)
+            Label {
+                Text(tab.title)
+            } icon: {
+                Image(systemName: tab.systemImage)
+                    .imageScale(.small)
+            }
         }
         .tag(tab)
     }

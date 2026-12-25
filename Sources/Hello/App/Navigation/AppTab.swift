@@ -4,7 +4,6 @@ enum AppTab: Hashable {
     case home
     case rooms
     case devices
-    case automations
     case settings
 
     var title: String {
@@ -15,8 +14,6 @@ enum AppTab: Hashable {
             "Комнаты"
         case .devices:
             "Устройства"
-        case .automations:
-            "Автоматизации"
         case .settings:
             "Настройки"
         }
@@ -30,8 +27,6 @@ enum AppTab: Hashable {
             "square.grid.2x2.fill"
         case .devices:
             "lightbulb.fill"
-        case .automations:
-            "bolt.fill"
         case .settings:
             "gearshape.fill"
         }
